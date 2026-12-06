@@ -8,16 +8,17 @@ with bounds as (
 ),
 
 spine as (
-    select d as date_day
+    select t.d as date_day
     from bounds
     cross join unnest(sequence(bounds.start_day, bounds.end_day, interval '1' day)) as t (d)
 )
 
+-- year and month are keywords, but they're the published column names.
 select
     cast(date_format(date_day, '%Y%m%d') as integer) as date_key,
     date_day,
-    year(date_day)                                   as year,
-    month(date_day)                                  as month,
+    year(date_day)                                   as year,  -- noqa: RF04
+    month(date_day)                                  as month,  -- noqa: RF04
     day(date_day)                                    as day_of_month,
     day_of_week(date_day)                            as day_of_week,
     day_of_week(date_day) in (6, 7)                  as is_weekend

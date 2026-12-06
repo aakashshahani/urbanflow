@@ -25,8 +25,8 @@ jobs:
         run: ruff check .
 
       - name: SQLFluff (dbt models)
-        run: sqlfluff lint dbt/urbanflow/models --dialect trino
-        continue-on-error: true
+        working-directory: dbt/urbanflow
+        run: sqlfluff lint models
 
       - name: Pytest
         run: pytest -q

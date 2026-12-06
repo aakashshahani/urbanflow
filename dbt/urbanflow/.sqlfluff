@@ -1,0 +1,32 @@
+# SQL style for the dbt models, enforced in CI.
+[sqlfluff]
+dialect = trino
+templater = jinja
+max_line_length = 120
+# ST06 wants plain columns before computed ones; these models order columns by
+# meaning instead (the key first, then dates, then measures).
+exclude_rules = ST06
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+
+[sqlfluff:templater:jinja:context]
+# Rendered as the local Trino target; the Athena branch of fact_trips' config is
+# only a config block, so linting one branch covers the SQL.
+target = {"type": "trino", "name": "local"}
+
+# Column aliases are aligned in a column on purpose: wide selects scan faster.
+[sqlfluff:layout:type:alias_expression]
+spacing_before = align
+align_within = select_clause
+align_scope = bracketed
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:indentation]
+# A {% if %} block is not a SQL nesting level.
+template_blocks_indent = False

@@ -24,6 +24,6 @@ select
     t.avg_distance,
     w.temperature_2m,
     w.precipitation
-from trips t
-left join {{ ref('dim_weather') }} w
+from trips as t
+left join {{ ref('dim_weather') }} as w
     on t.pickup_weather_key = w.weather_key

@@ -28,13 +28,15 @@
 }}
 {% endif %}
 with trips as (
-    select * from {{ ref('stg_yellow_trips') }}
+    select stg.* from {{ ref('stg_yellow_trips') }} as stg
     {% if is_incremental() %}
     -- A max(pickup_date) high-water mark silently skipped backfilled earlier months.
-    where source_month not in (
-            select distinct source_month from {{ this }} where source_month is not null
+    where
+        stg.source_month not in (
+            select distinct loaded.source_month from {{ this }} as loaded
+            where loaded.source_month is not null
         )
-       or source_month = (select max(source_month) from {{ this }})
+        or stg.source_month = (select max(latest.source_month) from {{ this }} as latest)
     {% endif %}
 ),
 
@@ -45,22 +47,22 @@ keyed as (
         -- coalesce nullable parts: real TLC rows carry null passenger_count and
         -- dropoff zone, and concatenating a null in Trino yields a null key
         to_hex(md5(to_utf8(
-            cast(pickup_ts as varchar) || '|' ||
-            cast(dropoff_ts as varchar) || '|' ||
-            cast(pickup_zone_id as varchar) || '|' ||
-            coalesce(cast(dropoff_zone_id as varchar), '') || '|' ||
-            cast(trip_distance as varchar) || '|' ||
-            cast(total_amount as varchar) || '|' ||
-            coalesce(cast(passenger_count as varchar), '')
-        )))                                              as trip_key,
-        cast(pickup_ts as date)                          as pickup_date,
-        cast(date_format(pickup_ts, '%Y%m%d') as integer) as pickup_date_key,
+            cast(pickup_ts as varchar) || '|'
+            || cast(dropoff_ts as varchar) || '|'
+            || cast(pickup_zone_id as varchar) || '|'
+            || coalesce(cast(dropoff_zone_id as varchar), '') || '|'
+            || cast(trip_distance as varchar) || '|'
+            || cast(total_amount as varchar) || '|'
+            || coalesce(cast(passenger_count as varchar), '')
+        )))                                                as trip_key,
+        cast(pickup_ts as date)                            as pickup_date,
+        cast(date_format(pickup_ts, '%Y%m%d') as integer)  as pickup_date_key,
         cast(date_format(pickup_ts, '%Y%m%d%H') as bigint) as pickup_weather_key,
         pickup_zone_id,
         dropoff_zone_id,
         pickup_ts,
         dropoff_ts,
-        date_diff('minute', pickup_ts, dropoff_ts)       as trip_minutes,
+        date_diff('minute', pickup_ts, dropoff_ts)         as trip_minutes,
         passenger_count,
         trip_distance,
         total_amount,
@@ -75,7 +77,7 @@ keyed as (
 ranked as (
     select
         keyed.*,
-        row_number() over (partition by trip_key order by dropoff_ts) as _rn
+        row_number() over (partition by keyed.trip_key order by keyed.dropoff_ts) as _rn
     from keyed
 )
 
