@@ -175,8 +175,8 @@ urbanflow/
 Suites and tests run as pipeline steps, not as an afterthought. The bronze gate fails when a
 requested month has no rows (a volume anomaly), when keys are null, or when fares, distances and
 passenger counts fall outside sane ranges; the dbt tests enforce not-null and uniqueness on every
-key and referential integrity from `fact_trips` to its dimensions, and a unit test pins the dedup
-logic. A failure stops the run before the gold
+key and referential integrity from `fact_trips` to its dimensions, and a dbt unit test pins the
+silver filter (a zero-distance or non-positive-fare trip never reaches silver). A failure stops the run before the gold
 layer is written, so a bad load never reaches the dashboard.
 
 ## Testing
