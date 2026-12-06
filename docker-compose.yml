@@ -1,4 +1,4 @@
-# Local lakehouse stack: MinIO (S3), Iceberg REST catalog, Trino, Postgres, Airflow.
+# Local lakehouse stack: an S3-compatible store (SeaweedFS), Iceberg REST catalog, Trino, Postgres, Airflow.
 # All free, and every image pinned so the stack that passed CI is the stack you get.
 # Mirrors the AWS target (S3 + Glue + Athena) closely enough that only the
 # dbt target and URBANFLOW_TARGET change when moving to the cloud.
@@ -10,10 +10,10 @@ x-airflow-common: &airflow-common
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     URBANFLOW_TARGET: local
-    S3_ENDPOINT: http://minio:9000
+    S3_ENDPOINT: http://s3:9000
     ICEBERG_CATALOG_URI: http://iceberg-rest:8181
-    AWS_ACCESS_KEY_ID: minioadmin
-    AWS_SECRET_ACCESS_KEY: minioadmin
+    AWS_ACCESS_KEY_ID: local
+    AWS_SECRET_ACCESS_KEY: local-secret
     WAREHOUSE_BUCKET: urbanflow
     # The DAG imports ingestion/ and quality/ and shells out to dbt, none of which
     # ship in the stock Airflow image. Fine for this local dev stack; bake an image
@@ -48,45 +48,53 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+  # S3-compatible object store. MinIO withdrew its public images in 2025, so the
+  # stack uses SeaweedFS's S3 gateway; with no identities configured it accepts any
+  # credentials, which is what a local dev store wants.
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    command: server -s3 -s3.port=9000 -dir=/data
     ports:
       - "9000:9000"
-      - "9001:9001"
     volumes:
-      - miniodata:/data
+      - s3data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      # 127.0.0.1, not localhost: localhost resolves to IPv6 in this image.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/"]
       interval: 5s
-      retries: 5
+      retries: 20
 
-  minio-init:
-    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727  # pinned: mc publishes no stable tags
+  s3-init:
+    image: amazon/aws-cli:2.43.3
     depends_on:
-      minio:
+      s3:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing local/urbanflow;
-      exit 0;
-      "
+    environment:
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local-secret
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          aws --endpoint-url http://s3:9000 s3api head-bucket --bucket urbanflow 2>/dev/null && exit 0
+          aws --endpoint-url http://s3:9000 s3 mb s3://urbanflow && exit 0
+          sleep 2
+        done
+        exit 1
 
   iceberg-rest:
     image: tabulario/iceberg-rest@sha256:3b7d31bdfec626b68e97531c9778a1b9119659e456fe28545a49f6aa6a9ce472  # pinned by digest: only latest is maintained
     depends_on:
-      - minio
+      s3-init:
+        condition: service_completed_successfully
     environment:
       CATALOG_WAREHOUSE: s3://urbanflow/warehouse
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
-      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_ENDPOINT: http://s3:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local-secret
       AWS_REGION: us-east-1
     ports:
       - "8181:8181"
@@ -136,5 +144,5 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  s3data:
   metabasedata:

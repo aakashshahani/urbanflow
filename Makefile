@@ -8,9 +8,9 @@ DBT_DIR := dbt/urbanflow
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-up: ## Start local stack (MinIO + Iceberg REST + Trino + Postgres + Airflow)
+up: ## Start local stack (S3 store + Iceberg REST + Trino + Postgres + Airflow)
 	docker compose up -d
-	@echo "MinIO console  http://localhost:9001  (minioadmin/minioadmin)"
+	@echo "S3 (SeaweedFS)  http://localhost:9000"
 	@echo "Trino          http://localhost:8080"
 	@echo "Airflow        http://localhost:8081"
 

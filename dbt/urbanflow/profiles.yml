@@ -1,4 +1,4 @@
-# dbt targets mirror the two backends. `local` runs on Trino over MinIO Iceberg;
+# dbt targets mirror the two backends. `local` runs on Trino over Iceberg in the local S3 store;
 # `aws` runs on Athena over S3 with the Glue catalog. Same models, both places.
 urbanflow:
   target: local

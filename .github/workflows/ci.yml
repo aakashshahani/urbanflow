@@ -31,7 +31,7 @@ jobs:
       - name: Pytest
         run: pytest -q
 
-  # The whole pipeline on a real month of data: the local lakehouse (MinIO, the
+  # The whole pipeline on a real month of data: the local lakehouse (an S3 store, the
   # Iceberg REST catalog, Trino) in containers, January 2024 trips and weather,
   # the bronze quality gate, a dbt build with its tests, the README's claims checked
   # on the result, then the month re-run to prove nothing duplicates.
@@ -42,8 +42,8 @@ jobs:
       URBANFLOW_TARGET: local
       S3_ENDPOINT: http://localhost:9000
       ICEBERG_CATALOG_URI: http://localhost:8181
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local-secret
       AWS_REGION: us-east-1
       WAREHOUSE_BUCKET: urbanflow
       TRINO_HOST: localhost
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Start the local lakehouse
-        run: docker compose up -d minio minio-init iceberg-rest trino
+        run: docker compose up -d s3 s3-init iceberg-rest trino
 
       - uses: actions/setup-python@v5
         with:
