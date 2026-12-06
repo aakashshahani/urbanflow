@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UrbanFlow: New York's taxi demand, hour by hour</title>
+<meta name="description" content="2.87 million NYC yellow-cab trips from January 2024, run through a tested lakehouse pipeline (Iceberg, dbt, Trino) and mapped by zone and hour." />
+<meta property="og:title" content="UrbanFlow: New York's taxi demand, hour by hour" />
+<meta property="og:description" content="2.87 million real trips through a tested lakehouse pipeline, mapped by zone and hour of day." />
+<meta property="og:image" content="og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ebb21a'/%3E%3Cpath d='M7 20h18M9 20l2-6h10l2 6' stroke='%2316202c' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="bar">
+  <a class="mark" href="#top"><span class="cab" aria-hidden="true"></span>UrbanFlow</a>
+  <nav>
+    <a href="#day">The day</a>
+    <a href="#weather">Weather</a>
+    <a href="#pipeline">How it's built</a>
+    <a href="https://github.com/aakashshahani/urbanflow">Code</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="intro">
+      <p class="kicker">NYC yellow cabs, January 2024</p>
+      <h1>Where New York hails a cab, hour by hour.</h1>
+      <p class="lede">
+        <span data-total>2,871,948</span> real trips, cleaned and modeled by a tested lakehouse
+        pipeline, then averaged into a typical weekday and weekend. Drag the clock, or press play
+        and watch the city's day move.
+      </p>
+
+      <div class="controls" role="group" aria-label="Map controls">
+        <div class="clock">
+          <label for="hour">Hour</label>
+          <output id="hour-label" for="hour">6 pm</output>
+          <input id="hour" type="range" min="0" max="23" step="1" value="18" />
+        </div>
+        <div class="seg" role="group" aria-label="Day type">
+          <button type="button" data-day="wd" aria-pressed="true">Weekdays</button>
+          <button type="button" data-day="we" aria-pressed="false">Weekends</button>
+        </div>
+        <button type="button" class="play" id="play" aria-pressed="false">Play the day</button>
+      </div>
+
+      <div class="ranking">
+        <h2 id="rank-title">Busiest zones at 6 pm on a weekday</h2>
+        <ol id="rank"></ol>
+        <p class="note">Average pickups in that hour, per day of that type.</p>
+      </div>
+    </div>
+
+    <figure class="map-wrap">
+      <svg id="map" role="img" aria-labelledby="map-title"><title id="map-title">Map of New York's 263 taxi zones shaded by average pickups at the selected hour</title></svg>
+      <div class="legend" id="legend" aria-hidden="true"></div>
+      <div class="tip" id="tip" role="status"></div>
+      <figcaption>Each shape is one of the TLC's 263 taxi zones. Unshaded zones had no pickups at that hour.</figcaption>
+    </figure>
+  </section>
+
+  <section class="band" id="day">
+    <div class="copy">
+      <h2>Weekdays peak with the evening commute. Weekends run late.</h2>
+      <p>
+        Across the city, weekday pickups climb steeply through the morning commute, hold through
+        the day, and peak at <strong data-wd-peak>6 pm</strong> with about
+        <strong data-wd-peak-n>6,950</strong> trips an hour. Weekends start slow and build all
+        afternoon, and the night belongs to them: at midnight a weekend has
+        <strong data-midnight>about three times</strong> a weekday's pickups. The quietest hour,
+        4 am on a weekday, sees about <strong data-trough>370</strong>.
+      </p>
+    </div>
+    <figure class="chart">
+      <svg id="daychart" role="img" aria-label="Line chart of average citywide trips by hour of day, weekdays versus weekends"></svg>
+      <div class="tip" id="daytip"></div>
+    </figure>
+  </section>
+
+  <section class="band" id="weather">
+    <div class="copy">
+      <h2>Rain didn't bring out the cabs.</h2>
+      <p>
+        The pipeline joins every trip to that hour's weather. Comparing rainy hours with dry hours
+        at the same time of day and day of the week, rainy hours saw about
+        <strong data-rain>3% fewer</strong> pickups, not more. That's one month of data and a
+        mild January, so it's a finding about these 31 days, not a law.
+      </p>
+    </div>
+    <figure class="chart">
+      <svg id="trips-month" role="img" aria-label="Hourly citywide trips through January 2024"></svg>
+      <svg id="rain-month" role="img" aria-label="Hourly precipitation through January 2024"></svg>
+      <div class="tip" id="monthtip"></div>
+    </figure>
+  </section>
+
+  <section class="pipeline" id="pipeline">
+    <h2>How these numbers were made</h2>
+    <p class="lede">
+      Every figure on this page is a query against the pipeline's gold layer. The same pipeline
+      runs end to end in CI on every push, on this exact month, and checks the claims below.
+    </p>
+    <ol class="steps">
+      <li>
+        <h3>Ingest</h3>
+        <p>Airflow pulls the month's trip file from the TLC and hourly weather from Open-Meteo into raw (bronze) Apache Iceberg tables. Re-running a month replaces it instead of appending.</p>
+        <p class="fact"><span data-bronze>2,964,624</span> raw trips landed</p>
+      </li>
+      <li>
+        <h3>Gate</h3>
+        <p>Great Expectations checks the raw month before anything is built: rows arrived, keys present, values within sane ranges. A failure stops the run.</p>
+        <p class="fact">Bad loads never reach the tables below</p>
+      </li>
+      <li>
+        <h3>Model</h3>
+        <p>dbt cleans the trips (silver), then builds a star schema (gold): a trip fact keyed by a hash of the trip, date, zone and weather dimensions, the zone dimension with full change history.</p>
+        <p class="fact">dbt build: 28 of 28 steps pass</p>
+      </li>
+      <li>
+        <h3>Merge, never duplicate</h3>
+        <p>The fact table merges on the trip key, so re-running a month changes nothing. CI re-runs January and checks.</p>
+        <p class="fact"><span data-trips>2,871,948</span> trips, before and after a re-run</p>
+      </li>
+      <li>
+        <h3>Partition</h3>
+        <p>Trips are stored partitioned by day, so a question about one day reads one day.</p>
+        <p class="fact">A one-day query reads 2.6% of the table (97.4% less on Athena)</p>
+      </li>
+      <li>
+        <h3>Serve</h3>
+        <p>The same SQL runs on Trino locally and on Athena in AWS. A FastAPI endpoint and a Metabase dashboard read the gold layer; this page reads a static export of it.</p>
+        <p class="fact">Local and AWS, one codebase</p>
+      </li>
+    </ol>
+    <p class="links">
+      <a href="https://github.com/aakashshahani/urbanflow">Read the code</a>
+      <a href="https://github.com/aakashshahani/urbanflow/actions/workflows/ci.yml">See the pipeline run in CI</a>
+    </p>
+  </section>
+</main>
+
+<footer>
+  Data: NYC Taxi and Limousine Commission trip records and taxi zones; Open-Meteo historical weather.
+  Built by Aakash Shahani.
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
