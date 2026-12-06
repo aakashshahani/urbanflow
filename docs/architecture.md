@@ -43,7 +43,7 @@ The same Iceberg SQL runs both places, and only the backend swaps.
 
 | | Local (free) | AWS (final deploy) |
 |-|--------------|--------------------|
-| Object store | MinIO | S3 |
+| Object store | SeaweedFS (S3-compatible) | S3 |
 | Catalog | Iceberg REST | Glue Data Catalog |
 | Engine | Trino | Athena |
 | dbt adapter | `dbt-trino` | `dbt-athena` |
@@ -64,8 +64,8 @@ Data-aware scheduling with Datasets, SLAs, exponential-backoff retries, dynamic 
 months, and safe backfills via idempotent `MERGE INTO`. Operators are unit-tested with pytest.
 
 ## Data quality (gates, not dashboards)
-Great Expectations suites and dbt tests (including dbt unit tests and model contracts) run inside
-the DAG and fail it before bad data reaches gold: freshness, row-volume anomaly, schema, null and
+Great Expectations suites and dbt tests (data tests and a unit test) run inside
+the DAG and fail it before bad data reaches gold: row-volume anomaly, value ranges, null and
 uniqueness on keys, and referential integrity on dimension keys.
 
 ## Serving

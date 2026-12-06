@@ -3,16 +3,29 @@
 [![CI](https://github.com/aakashshahani/urbanflow/actions/workflows/ci.yml/badge.svg)](https://github.com/aakashshahani/urbanflow/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**[See the answers on a map: urbanflow-nyc.vercel.app](https://urbanflow-nyc.vercel.app)**. All 263 taxi zones shaded by demand at any hour of a typical weekday or weekend, the city's daily curve, and the month against the weather, every number queried from this pipeline's gold layer.
+
 UrbanFlow is a batch data lakehouse for urban-mobility analytics. It ingests NYC taxi trips
 and hourly weather, lands them as Apache Iceberg tables on object storage, models them with dbt
 into a star schema, and serves the result through a Metabase dashboard and a FastAPI metrics
-endpoint. The same Iceberg SQL runs two ways: for free on a local stack (MinIO, an Iceberg REST
+endpoint. The same Iceberg SQL runs two ways: for free on a local stack (an S3-compatible store, an Iceberg REST
 catalog, and Trino), and on real AWS (S3, Glue, and Athena) for the final deploy.
 
 The framing is a marketplace, not a pile of trip rows. The gold layer answers how demand,
 revenue, and trip patterns move by zone and hour against the weather, the kind of question a
 pricing or supply team actually asks, which is what makes the dimensional model and the slowly
 changing zone dimension carry real weight rather than sit there for show.
+
+## In plain English
+
+New York's taxi commission publishes every yellow-cab trip: when and where it started and ended,
+the distance and the fare, about three million a month. UrbanFlow is the plumbing a company would
+build to turn files like that into answers it can trust. It downloads a month of trips and the
+hourly weather, checks the raw data before using it, reshapes it into tables designed for
+questions like "how busy is each part of the city at each hour, and does rain change that?", and
+serves the answers to a dashboard, an API and a public map. Every step is automated, re-running it
+never double-counts, and the whole thing is tested end to end on a real month every time the code
+changes.
 
 ## Results on the Jan 2024 sample
 
@@ -23,12 +36,12 @@ Every number is produced by the pipeline on real NYC TLC data, not estimated:
 | Bytes scanned for a single-day query on Athena | 4.81 MB to 0.13 MB, **97.4% fewer** | day-partitioning `fact_trips`; measured on real Athena (and locally with `scripts/measure_scan.py`) |
 | Duplicate trips after an incremental re-run | **0** (row count held at 2,871,948) | idempotent Iceberg `MERGE` on a deterministic `trip_key` |
 | Trips ingested then modeled | 2,964,624 bronze to 2,871,948 fact | cleaned in silver, exact duplicates deduped in gold |
-| Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 17 dbt tests fail the DAG |
+| Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 19 dbt data tests and a unit test fail the DAG |
 
 The sample is one month; the same pipeline scales to the full 100M+ row TLC history by adding
 months to the ingest. The star schema serves a Metabase dashboard and a FastAPI `/metrics` endpoint.
 
-The whole pipeline has been run end to end **both locally (Trino/MinIO) and on real AWS**
+The whole pipeline has been run end to end **both locally (Trino over a local S3 store) and on real AWS**
 (S3 + Glue + Athena, provisioned by Terraform): 25 dbt models and tests green on Athena, with the
 bytes-scanned figure below measured from Athena's own query statistics.
 
@@ -84,7 +97,7 @@ with Terraform to capture screenshots and a live Athena query, then tears it dow
 
 | Layer | Local (free) | AWS (final deploy) |
 |-------|--------------|--------------------|
-| Object store | MinIO | S3 |
+| Object store | SeaweedFS (S3-compatible) | S3 |
 | Iceberg catalog | Iceberg REST | Glue Data Catalog |
 | Query engine | Trino | Athena |
 | dbt adapter | `dbt-trino` | `dbt-athena` |
@@ -99,7 +112,7 @@ no VPC or NAT gateway. See the cost model in the docs.
 
 ```bash
 cp .env.example .env
-make up          # MinIO, Iceberg REST, Trino, Postgres, Airflow
+make up          # local S3 store, Iceberg REST, Trino, Postgres, Airflow
 make seed        # download a sample month of trips and weather into bronze
 make build       # dbt build (staging to marts) on local Trino and Iceberg
 make test        # pytest, dbt tests, Great Expectations
@@ -128,7 +141,7 @@ make tf-destroy  # tear it all down
 urbanflow/
   ingestion/       Python ingestion (TLC trips, weather API) into bronze Iceberg via PyArrow
   airflow/dags/    DAGs: SLAs, retries, dynamic task mapping, param-driven backfills
-  dbt/urbanflow/   staging, marts, SCD2 snapshots, dbt tests and unit tests, contracts, docs
+  dbt/urbanflow/   staging, marts, an SCD2 snapshot, data tests and a unit test
   quality/         Great Expectations suites that fail the pipeline
   terraform/       AWS-ready infrastructure (S3, Glue, Athena)
   api/             FastAPI /metrics over the gold marts
@@ -154,14 +167,16 @@ urbanflow/
   dimension genuinely changes, which makes Type 2 history the right model instead of a decorative
   one bolted onto a static lookup.
 - **Quality gates, not quality dashboards.** Great Expectations and dbt tests run inside the DAG
-  and fail it before bad data reaches gold, so freshness, volume, schema, and key integrity are
+  and fail it before bad data reaches gold, so volume, value ranges, and key integrity are
   enforced rather than merely observed.
 
 ## Data quality
 
-Suites and tests run as pipeline steps, not as an afterthought. They cover source freshness, a
-row-volume anomaly check, schema and type contracts, null and uniqueness constraints on keys, and
-referential integrity from `fact_trips` to its dimensions. A failure stops the run before the gold
+Suites and tests run as pipeline steps, not as an afterthought. The bronze gate fails when a
+requested month has no rows (a volume anomaly), when keys are null, or when fares, distances and
+passenger counts fall outside sane ranges; the dbt tests enforce not-null and uniqueness on every
+key and referential integrity from `fact_trips` to its dimensions, and a unit test pins the dedup
+logic. A failure stops the run before the gold
 layer is written, so a bad load never reaches the dashboard.
 
 ## Testing
@@ -172,8 +187,40 @@ cd dbt/urbanflow && dbt test    # dbt schema tests and unit tests
 python -m quality.run_checks    # Great Expectations suites
 ```
 
-CI (GitHub Actions) runs ruff, sqlfluff, pytest, and a dbt build on the sample slice on every
-push and pull request.
+CI (GitHub Actions) has two jobs on every push and pull request:
+
+- **lint and unit tests**: ruff and sqlfluff (both pinned, both blocking) and pytest.
+- **the whole pipeline on a real month**: the local stack (S3 store, Iceberg REST catalog, Trino)
+  from the pinned compose file, January 2024's 2.96M trips and weather ingested, the bronze quality
+  gate, `dbt build` with every model, snapshot, unit test and data test, then
+  `scripts/check_pipeline.py` checks the claims above on the result: trip keys are unique, the
+  fact holds exactly 2,871,948 trips, and a one-day query reads under 5% of it (it reads 2.6%,
+  one day's partition). The month is then re-ingested and rebuilt, and the same checks prove
+  nothing duplicated. Finally the metrics API answers from the gold layer.
+
+## Things that went wrong
+
+- **MinIO's images disappeared.** The local stack pulled `minio/minio:latest`. When I went to pin
+  it, no tag or digest would pull: MinIO had withdrawn its public images, so `make up` only worked
+  on machines with an old cached copy. The store is now SeaweedFS's S3 gateway, every image is
+  pinned, and CI builds the stack from scratch on every push, so a vanished image fails loudly.
+- **CI had been red for six weeks.** Three unit tests needed `pyiceberg`, which the light CI
+  requirements never installed. Unpinned ruff then failed the build again when a new release added
+  rules. Both fixed, and the linters are pinned.
+- **The README said CI ran a dbt build. It didn't.** It does now, on the full month, along with
+  the checks the README makes.
+- **The SQL linter reported into the void.** sqlfluff ran with `continue-on-error`, so 72 findings
+  were ignored. A `.sqlfluff` now encodes the house style (aligned aliases, 120-column lines) and
+  the remaining real findings, like unqualified references in the incremental filter, are fixed.
+- **The scan benchmark measured the wrong operator.** `measure_scan.py` read the first
+  `Input: N rows` in Trino's plan, which belongs to the final aggregation (3 rows), not the table
+  scan. It now reads the scan: 74,842 rows for one day, 0% filtered after reading.
+- **A backfill was skipped.** The first incremental filter used a `max(pickup_date)` high-water
+  mark, which silently ignores a month older than the newest one already loaded. The filter now
+  selects any month not yet in the fact, plus the newest again for late rows.
+- **Null parts nulled the key.** Concatenating a null `passenger_count` in Trino yields null, which
+  made some trip keys null; the key coalesces nullable parts.
+
 
 ## Future work
 
@@ -182,6 +229,8 @@ Deferred on purpose, not missing:
 - A Delta Lake variant of the gold layer for Databricks and Azure targets.
 - OpenLineage events into Marquez for column-level lineage, plus a published dbt docs site.
 - A streaming bridge to the trip feed to complement the batch path.
+- dbt model contracts on the gold tables and source freshness on bronze (an ingestion
+  timestamp column would be needed first).
 
 ## License
 
