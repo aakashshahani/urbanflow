@@ -36,15 +36,30 @@ def run_explain(sql: str) -> str:
     return "\n".join(str(row[0]) for row in cur.fetchall())
 
 
+def scan_stats(plan: str) -> dict | None:
+    """Rows read, physical bytes and the post-read filter share for the fact_trips
+    scan. Read from the table-scan operator itself: the plan's first "Input:" belongs
+    to the final aggregation stage, which sees a handful of rows, not the scan."""
+    m = re.search(
+        r"(?:TableScan|ScanFilter\w*)\[table = [^\]]*fact_trips.*?"
+        r"Input: ([\d,]+) rows.*?Filtered: ([\d.]+)%.*?Physical input: ([\d.]+\w+)",
+        plan,
+        re.S,
+    )
+    if not m:
+        return None
+    return {"rows": int(m.group(1).replace(",", "")), "filtered_pct": float(m.group(2)),
+            "physical": m.group(3)}
+
+
 def main() -> None:
-    plan = run_explain(BENCHMARK)
-    scan = re.search(r"Input: ([\d,]+) rows.*?Physical input: ([\d.]+\w+)", plan, re.S)
-    if scan:
-        print(f"rows scanned:   {scan.group(1)}")
-        print(f"physical input: {scan.group(2)}")
-    filtered = re.search(r"Filtered: ([\d.]+)%", plan)
-    if filtered:
-        print(f"filtered after read: {filtered.group(1)}%  (0% means the partition pruned cleanly)")
+    stats = scan_stats(run_explain(BENCHMARK))
+    if stats is None:
+        print("couldn't find the fact_trips scan in the plan")
+        return
+    print(f"rows scanned:   {stats['rows']:,}")
+    print(f"physical input: {stats['physical']}")
+    print(f"filtered after read: {stats['filtered_pct']}%  (0% means the partition pruned cleanly)")
     print("\nRun before and after partitioning fact_trips to compute the reduction.")
 
 
