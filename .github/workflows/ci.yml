@@ -30,3 +30,83 @@ jobs:
 
       - name: Pytest
         run: pytest -q
+
+  # The whole pipeline on a real month of data: the local lakehouse (MinIO, the
+  # Iceberg REST catalog, Trino) in containers, January 2024 trips and weather,
+  # the bronze quality gate, a dbt build with its tests, the README's claims checked
+  # on the result, then the month re-run to prove nothing duplicates.
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      URBANFLOW_TARGET: local
+      S3_ENDPOINT: http://localhost:9000
+      ICEBERG_CATALOG_URI: http://localhost:8181
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1
+      WAREHOUSE_BUCKET: urbanflow
+      TRINO_HOST: localhost
+      TRINO_PORT: "8080"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the local lakehouse
+        run: docker compose up -d minio minio-init iceberg-rest trino
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the pipeline's dependencies
+        run: pip install -r requirements-e2e.txt
+
+      - name: Wait for Trino
+        run: |
+          for i in $(seq 1 60); do
+            curl -fs localhost:8080/v1/info | grep -q '"starting":false' && exit 0
+            sleep 3
+          done
+          docker compose logs trino | tail -50
+          exit 1
+
+      - name: Ingest January 2024 into bronze
+        run: |
+          python -m ingestion.tlc --months 2024-01
+          python -m ingestion.weather --months 2024-01
+
+      - name: Bronze quality gate
+        run: python -m quality.run_checks --months 2024-01
+
+      - name: dbt build (models, snapshot, unit and data tests)
+        working-directory: dbt/urbanflow
+        run: |
+          dbt deps --profiles-dir .
+          dbt build --target local --profiles-dir .
+
+      - name: Check the README's claims on the result
+        run: python -m scripts.check_pipeline --expect-rows 2871948
+
+      - name: Re-run the month and check nothing duplicated
+        run: |
+          python -m ingestion.tlc --months 2024-01
+          (cd dbt/urbanflow && dbt build --target local --profiles-dir . --select fact_trips+)
+          python -m scripts.check_pipeline --expect-rows 2871948
+
+      - name: The metrics API answers from the gold layer
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from api.main import app
+          r = TestClient(app).get("/metrics/zone-demand", params={"zone_id": 132, "limit": 24})
+          assert r.status_code == 200, r.text
+          rows = r.json()["rows"]
+          assert len(rows) == 24 and all(row["trip_count"] > 0 for row in rows), rows[:3]
+          print(f"zone 132 (JFK): {sum(row['trip_count'] for row in rows):,} trips in the last 24 hours of data")
+          PY
+
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose logs --tail 100

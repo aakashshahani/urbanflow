@@ -1,0 +1,13 @@
+# The end-to-end pipeline in CI (ingest -> quality gate -> dbt on Trino -> checks).
+# Pinned to the versions the full January 2024 run was verified with locally.
+pyarrow==25.0.0
+pandas==3.0.3
+requests==2.34.2
+python-dotenv==1.2.2
+pyiceberg[s3fs]==0.11.0
+dbt-core==1.8.9
+dbt-trino==1.8.5
+great-expectations==1.19.0
+trino==0.338.0
+fastapi==0.139.2
+httpx==0.28.1
