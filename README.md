@@ -11,10 +11,10 @@ into a star schema, and serves the result through a Metabase dashboard and a Fas
 endpoint. The same Iceberg SQL runs two ways: for free on a local stack (an S3-compatible store, an Iceberg REST
 catalog, and Trino), and on real AWS (S3, Glue, and Athena) for the final deploy.
 
-The framing is a marketplace, not a pile of trip rows. The gold layer answers how demand,
-revenue, and trip patterns move by zone and hour against the weather, the kind of question a
-pricing or supply team actually asks, which is what makes the dimensional model and the slowly
-changing zone dimension carry real weight rather than sit there for show.
+The data is modelled as a marketplace. The gold layer answers how demand, revenue, and trip
+patterns move by zone and hour against the weather, the kind of question a pricing or supply
+team asks, and that is what the dimensional model and the slowly changing zone dimension are
+for.
 
 ## In plain English
 
