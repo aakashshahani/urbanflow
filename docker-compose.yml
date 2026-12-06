@@ -1,5 +1,6 @@
 # Local lakehouse stack: MinIO (S3), Iceberg REST catalog, Trino, Postgres, Airflow.
-# All free. Mirrors the AWS target (S3 + Glue + Athena) closely enough that only the
+# All free, and every image pinned so the stack that passed CI is the stack you get.
+# Mirrors the AWS target (S3 + Glue + Athena) closely enough that only the
 # dbt target and URBANFLOW_TARGET change when moving to the cloud.
 
 x-airflow-common: &airflow-common
@@ -48,7 +49,7 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   minio:
-    image: minio/minio:latest
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -64,7 +65,7 @@ services:
       retries: 5
 
   minio-init:
-    image: minio/mc:latest
+    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727  # pinned: mc publishes no stable tags
     depends_on:
       minio:
         condition: service_healthy
@@ -76,7 +77,7 @@ services:
       "
 
   iceberg-rest:
-    image: tabulario/iceberg-rest:latest
+    image: tabulario/iceberg-rest@sha256:3b7d31bdfec626b68e97531c9778a1b9119659e456fe28545a49f6aa6a9ce472  # pinned by digest: only latest is maintained
     depends_on:
       - minio
     environment:
@@ -91,7 +92,7 @@ services:
       - "8181:8181"
 
   trino:
-    image: trinodb/trino:latest
+    image: trinodb/trino:483
     depends_on:
       - iceberg-rest
     ports:
