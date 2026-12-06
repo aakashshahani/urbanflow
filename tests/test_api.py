@@ -7,7 +7,7 @@ from api import main
 
 
 class _Cursor:
-    description = [("pickup_hour",), ("trip_count",)]
+    description = (("pickup_hour",), ("trip_count",))
 
     def __init__(self, log):
         self.log = log

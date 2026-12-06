@@ -38,25 +38,25 @@ CARDS = [
     (
         "Top pickup zones by trips",
         "bar",
-        "select z.zone_name, sum(m.trip_count) as trips "
-        "from gold.mart_zone_hourly_demand m "
-        "join gold.dim_zone z on m.pickup_zone_id = z.zone_id and z.is_current "
-        "group by z.zone_name order by trips desc limit 10",
+        ("select z.zone_name, sum(m.trip_count) as trips "
+         "from gold.mart_zone_hourly_demand m "
+         "join gold.dim_zone z on m.pickup_zone_id = z.zone_id and z.is_current "
+         "group by z.zone_name order by trips desc limit 10"),
         {"graph.dimensions": ["zone_name"], "graph.metrics": ["trips"]},
     ),
     (
         "Trips by hour of day",
         "bar",
-        "select hour(pickup_hour) as hour_of_day, sum(trip_count) as trips "
-        "from gold.mart_zone_hourly_demand group by 1 order by 1",
+        ("select hour(pickup_hour) as hour_of_day, sum(trip_count) as trips "
+         "from gold.mart_zone_hourly_demand group by 1 order by 1"),
         {"graph.dimensions": ["hour_of_day"], "graph.metrics": ["trips"]},
     ),
     (
         "Daily trips vs temperature",
         "line",
-        "select cast(pickup_hour as date) as day, sum(trip_count) as trips, "
-        "round(avg(temperature_2m), 1) as avg_temp_c "
-        "from gold.mart_zone_hourly_demand group by 1 order by 1",
+        ("select cast(pickup_hour as date) as day, sum(trip_count) as trips, "
+         "round(avg(temperature_2m), 1) as avg_temp_c "
+         "from gold.mart_zone_hourly_demand group by 1 order by 1"),
         {"graph.dimensions": ["day"], "graph.metrics": ["trips", "avg_temp_c"]},
     ),
 ]

@@ -44,7 +44,7 @@ def scan_stats(plan: str) -> dict | None:
         r"(?:TableScan|ScanFilter\w*)\[table = [^\]]*fact_trips.*?"
         r"Input: ([\d,]+) rows.*?Filtered: ([\d.]+)%.*?Physical input: ([\d.]+\w+)",
         plan,
-        re.S,
+        re.DOTALL,
     )
     if not m:
         return None
