@@ -35,7 +35,7 @@ Every number is produced by the pipeline on real NYC TLC data, not estimated:
 |--------|----------|-----|
 | Bytes scanned for a single-day query on Athena | 4.81 MB to 0.13 MB, **97.4% fewer** | day-partitioning `fact_trips`; measured on real Athena (and locally with `scripts/measure_scan.py`) |
 | Duplicate trips after an incremental re-run | **0** (row count held at 2,871,948) | idempotent Iceberg `MERGE` on a deterministic `trip_key` |
-| Trips ingested then modeled | 2,964,624 bronze to 2,871,948 fact | cleaned in silver, exact duplicates deduped in gold |
+| Trips ingested then modeled | 2,964,624 bronze to 2,871,948 fact | silver drops 92,620 rows (non-positive fares, zero distances, 18 rows dated outside their month); gold drops 56 trips that end before they start. A guard against exact duplicates removed none this month |
 | Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 19 dbt data tests and a unit test fail the DAG |
 
 The sample is one month; the same pipeline scales to the full 100M+ row TLC history by adding
