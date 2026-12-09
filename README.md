@@ -121,6 +121,9 @@ make demo        # the whole thing end to end on the sample slice
 make down        # stop the stack
 ```
 
+The stack is for local development only. Every port is bound to 127.0.0.1, the S3 store
+accepts any key, Trino has no auth, and Metabase's admin password comes from `.env`.
+
 Re-running a month is safe: ingestion replaces that month's bronze rows instead of
 appending duplicates, and `fact_trips` merges on `trip_key`. To backfill through
 Airflow, trigger `urbanflow_pipeline` with `{"months": ["2023-11", "2023-12"]}`.

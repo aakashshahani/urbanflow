@@ -21,7 +21,7 @@ ADMIN = {
     "last_name": "Shahani",
     "email": os.getenv("METABASE_ADMIN_EMAIL", "admin@urbanflow.local"),
 }
-PASSWORD = os.getenv("METABASE_ADMIN_PASSWORD", "Lakehouse!2026aak")
+PASSWORD = os.getenv("METABASE_ADMIN_PASSWORD", "UrbanFlow-dev-only-1")
 DB_NAME = "UrbanFlow Lakehouse"
 
 

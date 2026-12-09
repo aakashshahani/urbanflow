@@ -55,7 +55,7 @@ services:
     image: chrislusf/seaweedfs:4.56
     command: server -s3 -s3.port=9000 -dir=/data
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - s3data:/data
     healthcheck:
@@ -97,14 +97,14 @@ services:
       AWS_SECRET_ACCESS_KEY: local-secret
       AWS_REGION: us-east-1
     ports:
-      - "8181:8181"
+      - "127.0.0.1:8181:8181"
 
   trino:
     image: trinodb/trino:483
     depends_on:
       - iceberg-rest
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./trino/catalog:/etc/trino/catalog:ro
 
@@ -117,7 +117,7 @@ services:
     <<: *airflow-common
     command: webserver
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -134,7 +134,7 @@ services:
     depends_on:
       - trino
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       MB_PLUGINS_DIR: /plugins
       MB_DB_FILE: /metabase-data/metabase.db
