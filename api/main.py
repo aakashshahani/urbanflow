@@ -5,12 +5,17 @@ URBANFLOW_TARGET, so the same endpoint serves both backends.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 
 app = FastAPI(title="UrbanFlow Metrics API", version="0.1.0")
+log = logging.getLogger("urbanflow.api")
+
+# TLC zone ids run 1-265 (264 and 265 are the "unknown" and "outside NYC" codes).
+MAX_ZONE_ID = 265
 
 _PARAM = re.compile(r":([a-z_]+)\b")
 
@@ -69,18 +74,24 @@ def health() -> dict:
 
 @app.get("/metrics/zone-demand")
 def zone_demand(
-    zone_id: int = Query(..., ge=1, description="Pickup zone id"),
+    zone_id: int = Query(..., ge=1, le=MAX_ZONE_ID, description="Pickup zone id"),
     limit: int = Query(24, ge=1, le=168),
 ) -> dict:
-    rows = _query(
-        """
-        select pickup_hour, trip_count, revenue, avg_distance,
-               temperature_2m, precipitation
-        from mart_zone_hourly_demand
-        where pickup_zone_id = :zone_id
-        order by pickup_hour desc
-        limit :limit
-        """,
-        {"zone_id": zone_id, "limit": limit},
-    )
+    """The latest ``limit`` hours for one pickup zone. A valid zone with no trips
+    returns 200 with no rows; a warehouse that is down or failing returns 503."""
+    try:
+        rows = _query(
+            """
+            select pickup_hour, trip_count, revenue, avg_distance,
+                   temperature_2m, precipitation
+            from mart_zone_hourly_demand
+            where pickup_zone_id = :zone_id
+            order by pickup_hour desc
+            limit :limit
+            """,
+            {"zone_id": zone_id, "limit": limit},
+        )
+    except Exception as exc:  # any driver or connection error: the warehouse, not the request
+        log.exception("zone-demand query failed")
+        raise HTTPException(status_code=503, detail="the warehouse is unavailable") from exc
     return {"zone_id": zone_id, "rows": rows}

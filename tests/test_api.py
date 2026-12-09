@@ -46,3 +46,49 @@ def test_zone_demand_binds_params_per_driver(monkeypatch, style):
     else:
         assert "%(zone_id)s" in sql and "%(limit)s" in sql and params == {"zone_id": 132, "limit": 5}
     assert conn.closed
+
+
+@pytest.fixture
+def client(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    calls: list = []
+
+    def fake_query(sql, params=None):
+        calls.append(params)
+        return []
+
+    monkeypatch.setattr(main, "_query", fake_query)
+    c = TestClient(main.app)
+    c.calls = calls
+    return c
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"zone_id": 0}, {"zone_id": 266}, {"zone_id": 132, "limit": 169},
+     {"zone_id": 132, "limit": 0}, {}],
+)
+def test_out_of_range_params_are_rejected_before_any_query(client, params):
+    r = client.get("/metrics/zone-demand", params=params)
+    assert r.status_code == 422
+    assert client.calls == []
+
+
+def test_valid_zone_without_trips_is_an_empty_200(client):
+    r = client.get("/metrics/zone-demand", params={"zone_id": 265, "limit": 168})
+    assert r.status_code == 200
+    assert r.json() == {"zone_id": 265, "rows": []}
+    assert client.calls == [{"zone_id": 265, "limit": 168}]
+
+
+def test_warehouse_errors_become_503(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    def broken(sql, params=None):
+        raise ConnectionError("trino is down")
+
+    monkeypatch.setattr(main, "_query", broken)
+    r = TestClient(main.app).get("/metrics/zone-demand", params={"zone_id": 132})
+    assert r.status_code == 503
+    assert "trino" not in r.text
