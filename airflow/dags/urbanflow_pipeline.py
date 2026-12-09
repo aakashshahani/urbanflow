@@ -30,13 +30,15 @@ DEFAULT_ARGS = {
     catchup=False,
     default_args=DEFAULT_ARGS,
     tags=["urbanflow", "lakehouse"],
-    # Which TLC months to load. Trigger with {"months": ["2023-11", "2023-12"]} to
-    # backfill; ingestion replaces a month on re-run, so scheduled runs are idempotent.
+    # Which TLC months to load. Trigger with {"months": ["2024-02"]} to backfill;
+    # ingestion replaces a month on re-run, so scheduled runs are idempotent. Backfill is
+    # tested for 2024-01 only: a month whose TLC columns or types differ from the bronze
+    # table needs normalising first, which is not built.
     params={
         "months": Param(
             os.getenv("TLC_MONTHS", "2024-01").split(),
             type="array",
-            items={"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"},
+            items={"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
         ),
     },
 )
