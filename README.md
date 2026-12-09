@@ -225,9 +225,12 @@ CI (GitHub Actions) has two jobs on every push and pull request:
   from the pinned compose file, January 2024's 2.96M trips and weather ingested, the bronze quality
   gate, `dbt build` with every model, snapshot, unit test and data test, then
   `scripts/check_pipeline.py` checks the claims above on the result: trip keys are unique, the
-  fact holds exactly 2,871,948 trips, and a one-day query reads under 5% of it (it reads 2.6%,
-  one day's partition). The month is then re-ingested and rebuilt, and the same checks prove
-  nothing duplicated. Finally the metrics API answers from the gold layer.
+  fact holds exactly 2,871,948 trips, every silver trip is in the fact except the 56 that end
+  before they start, and a one-day query reads under 5% of it (it reads 2.6%, one day's
+  partition). The month's trips and weather are then re-ingested and silver, gold and the weather
+  dimension rebuilt; row counts, exact sums and a trip-key checksum across bronze, silver and gold
+  must match the line taken before, so a duplicate in any layer fails the build. Finally the
+  metrics API answers from the gold layer.
 
 ## Things that went wrong
 

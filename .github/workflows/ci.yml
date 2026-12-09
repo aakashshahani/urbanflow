@@ -112,10 +112,16 @@ jobs:
       - name: Check the README's claims on the result
         run: python -m scripts.check_pipeline --expect-rows 2871948
 
+      # Counts, exact sums and a trip_key checksum across bronze, silver and gold before
+      # and after re-running the month: a duplicate in any layer changes the line.
       - name: Re-run the month and check nothing duplicated
         run: |
+          python -m scripts.check_pipeline --fingerprint | tee before.txt
           python -m ingestion.tlc --months 2024-01
-          (cd dbt/urbanflow && dbt build --target local --profiles-dir . --select fact_trips+)
+          python -m ingestion.weather --months 2024-01
+          (cd dbt/urbanflow && dbt build --target local --profiles-dir . --select +fact_trips+ dim_weather+)
+          python -m scripts.check_pipeline --fingerprint | tee after.txt
+          diff before.txt after.txt
           python -m scripts.check_pipeline --expect-rows 2871948
 
       - name: The metrics API answers from the gold layer

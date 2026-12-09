@@ -109,11 +109,14 @@ def test_scan_stats_reads_the_fact_scan_not_the_first_input_line():
     assert measure_scan.scan_stats("Fragment 0 [SINGLE]\n  Input: 5 rows") is None
 
 
-def _fake_warehouse(monkeypatch, rows: int, keys: int, scanned: int, mart: int = 10):
+def _fake_warehouse(monkeypatch, rows: int, keys: int, scanned: int, mart: int = 10,
+                    silver: int | None = None, backwards: int = 3):
     answers = {
         "select count(*) from gold.fact_trips": rows,
         "select count(distinct trip_key) from gold.fact_trips": keys,
         "select count(*) from gold.mart_zone_hourly_demand": mart,
+        check_pipeline.SILVER_ROWS: rows + backwards if silver is None else silver,
+        check_pipeline.ENDS_BEFORE_START: backwards,
     }
     monkeypatch.setattr(check_pipeline, "_scalar", lambda sql: answers[sql])
     monkeypatch.setattr(check_pipeline, "run_explain", lambda sql: "plan")
@@ -153,3 +156,31 @@ def test_compact_zone_hours_packs_weekday_and_weekend_by_hour():
     assert out["132"]["wd"][7] == 120.5 and out["132"]["we"][23] == 80.0
     assert sum(out["132"]["wd"]) == 120.5 and sum(out["132"]["we"]) == 80.0
     assert len(out["1"]["wd"]) == 24 and len(out["1"]["we"]) == 24
+
+
+@pytest.mark.parametrize("silver", [1002, 1004])   # a trip lost, or a silver duplicate collapsed
+def test_check_pipeline_fails_when_fact_and_silver_disagree(monkeypatch, silver):
+    _fake_warehouse(monkeypatch, 1000, 1000, 40, silver=silver, backwards=3)
+    assert check_pipeline.main([]) == 1
+
+
+def test_fingerprint_line_is_stable_and_readable():
+    parts = {
+        "silver_trips": (2872004,),
+        "fact": (2871948, "78486550.00", "10712345.67", bytes([0x01, 0xAB])),
+        "bronze_trips": (2964624,),
+    }
+    line = check_pipeline.format_fingerprint(parts)
+    assert line == ("bronze_trips=2964624 fact=2871948,78486550.00,10712345.67,01ab "
+                    "silver_trips=2872004")
+    assert line == check_pipeline.format_fingerprint(dict(reversed(parts.items())))
+    assert set(check_pipeline.FINGERPRINT_SQL) == {
+        "bronze_trips", "bronze_weather", "silver_trips", "fact", "dim_weather"}
+
+
+def test_fingerprint_mode_prints_one_line_and_skips_the_checks(monkeypatch, capsys):
+    monkeypatch.setattr(check_pipeline, "_row", lambda sql: (7,))
+    monkeypatch.setattr(check_pipeline, "_scalar", lambda sql: pytest.fail("ran the checks"))
+    assert check_pipeline.main(["--fingerprint"]) == 0
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 1 and out[0].startswith("bronze_trips=7 ")
