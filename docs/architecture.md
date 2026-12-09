@@ -1,76 +1,90 @@
 # UrbanFlow: Architecture and Decisions
 
 ## Goal
-A batch lakehouse that closes the resume's data-engineering gap (orchestration, warehouse
-modeling, AWS) with defensible, quantified work. It is framed as urban-mobility marketplace
-analytics so the dimensional model is genuinely load-bearing rather than decorative.
+A batch lakehouse for urban-mobility analytics: orchestration, warehouse modelling and a cloud
+deploy, with every headline number measured on real data. It is framed as marketplace analytics
+(demand and revenue by zone and hour against the weather) so the dimensional model has a job to do.
 
 ## Data sources
 | Source | Role | Why |
 |--------|------|-----|
-| NYC TLC trip records (Parquet) | Fact volume anchor (100M+ rows) | Real scale, so partition and file tuning actually matter |
-| Open-Meteo historical weather API | Enrichment dimension | Demand versus weather is a real marketplace signal |
-| TLC taxi-zone lookup | SCD Type 2 dimension | Zones get renamed and added over time, so Type 2 history is real |
+| NYC TLC yellow trip records (Parquet) | The fact table (about 3M trips a month; the full history is 100M+ rows) | Real volume, so partitioning matters |
+| Open-Meteo historical weather API | Hourly weather dimension | Demand against weather is a real marketplace signal |
+| TLC taxi-zone lookup (a dbt seed) | Zone dimension, modelled as SCD Type 2 | Zones can be renamed or redrawn; the snapshot keeps the history |
 
-NYC TLC is a common portfolio dataset. UrbanFlow differentiates on execution depth (Iceberg,
-quality gates, measured cost tuning, SCD2, backfills), the multi-source marketplace framing, and
-the quantified metrics, not on dataset novelty.
+The pipeline has been run on January 2024. Only yellow cabs are modelled; green and FHV trips have
+different columns and are not ingested.
 
 ## Medallion layers
-- **Bronze.** Raw Iceberg tables written by PyArrow, one load per source month: re-running a month replaces it atomically, so ingestion is idempotent.
-- **Silver.** dbt: typed, cleaned, deduped, conformed keys, with late or dirty records quarantined.
-- **Gold.** dbt: a star schema.
-  - `fact_trips`, grain of one trip
-  - `dim_date`, `dim_zone` (SCD2), `dim_weather`
-  - `mart_zone_hourly_demand`, trips and revenue per zone per hour against weather, the marketplace metric
+- **Bronze.** Raw Iceberg tables written by PyArrow, one load per source month. Re-running a month
+  replaces it atomically, so ingestion is idempotent. Bronze is unpartitioned.
+- **Silver.** `stg_yellow_trips` in dbt: typed and filtered (non-positive fares, zero distances,
+  null pickup times and rows dated outside their source month are dropped). Nothing is quarantined;
+  dropped rows are counted in the README.
+- **Gold.** A star schema in dbt.
+  - `fact_trips`, one row per trip, day-partitioned, merged incrementally on `trip_key`. Records
+    identical in time, zones, distance, fare and passengers collapse to one trip here, and trips
+    that end before they start are dropped.
+  - `dim_date`, `dim_zone` (built from the SCD2 snapshot), `dim_weather`
+  - `mart_zone_hourly_demand`, trips and revenue per zone per hour against weather
 
-## Table format: Apache Iceberg, not Delta
-The query engine is Athena, whose native ACID table format is Iceberg, with first-class Glue and
-Athena support (AWS S3 Tables are Iceberg-based too). Iceberg is also the higher-signal 2026
-keyword for the target companies: Netflix created it, and Amazon, Airbnb, and Stripe use it. Delta
-solves the same ACID, time-travel, and schema-evolution problem in the Databricks and Azure world,
-and a Delta variant is a small follow-up if Microsoft or Databricks becomes the primary target.
+## Table format: Apache Iceberg
+Athena's native ACID table format is Iceberg, with first-class Glue support (AWS S3 Tables are
+Iceberg-based too), and Trino reads and writes the same tables locally. It was created at Netflix
+and is widely adopted. Delta solves the same problem in the Databricks world; a Delta variant is
+listed under future work.
 
-Iceberg features the project actually exercises, each an interview talking point:
-- Hidden partitioning and partition evolution
-- Schema evolution, adding or renaming a column without a rewrite
-- Time travel, querying a prior snapshot
-- `MERGE INTO` for idempotent upserts and backfills
-- Compaction, rewriting small files, measured as a bytes-scanned reduction
+Iceberg features the project uses:
+- Hidden day partitioning on `fact_trips` (`day(pickup_ts)`), which is what prunes a one-day query
+- `MERGE INTO` for idempotent incremental loads
+- `on_schema_change='append_new_columns'` on the fact
+- Atomic overwrite of one source month in bronze
+
+Not built: time travel queries, compaction, partition evolution, snapshot expiry.
 
 ## Local and AWS parity
 The same Iceberg SQL runs both places, and only the backend swaps.
 
-| | Local (free) | AWS (final deploy) |
-|-|--------------|--------------------|
+| | Local (free) | AWS |
+|-|--------------|-----|
 | Object store | SeaweedFS (S3-compatible) | S3 |
 | Catalog | Iceberg REST | Glue Data Catalog |
 | Engine | Trino | Athena |
 | dbt adapter | `dbt-trino` | `dbt-athena` |
 
+The AWS stack ran once on July 21 2026 and has since been torn down with `terraform destroy`.
+
 ## Cost model, and why local first
-Serverless plus tiny data means coffee money, provided the traps are avoided:
-- Never MWAA (around $350 a month). Airflow runs locally in docker compose.
-- Never Redshift (around $180 a month if left on). Athena is serverless and pay-per-query.
+Serverless plus tiny data is cheap, provided the traps are avoided:
+- No MWAA (around $350 a month). Airflow runs locally in docker compose.
+- No Redshift (around $180 a month if left on). Athena is serverless and pay-per-query.
 - No VPC or NAT gateway (around $32 a month). S3, Athena, and Glue are API-based, so Terraform provisions none.
 - Watch Athena full-table scans ($5 per TB). Partitioning plus a `LIMIT` in development keeps scans in the megabytes.
-- Always `terraform destroy` after capturing the demo.
+- Always `terraform destroy` afterwards.
 
-Realistic total for the one-time AWS deploy window is under two dollars: storage in pennies, a few
-dozen Athena queries under a dollar, and the Glue catalog in free tier.
+The one AWS run (July 21 2026, stack since destroyed) came in under two dollars: storage in
+pennies, a few dozen Athena queries, and the Glue catalog in the free tier.
 
-## Orchestration (Airflow, modern patterns)
-Data-aware scheduling with Datasets, SLAs, exponential-backoff retries, dynamic task mapping over
-months, and safe backfills via idempotent `MERGE INTO`. Operators are unit-tested with pytest.
+## Orchestration (Airflow)
+One DAG, `urbanflow_pipeline`, on an `@daily` schedule: SLAs, exponential-backoff retries,
+dynamic task mapping over months, and param-driven backfills (`{"months": [...]}`). A re-run is
+safe because bronze replaces the month and the fact merges on `trip_key`. Backfills have been
+tested for 2024-01 only; a month whose TLC schema differs from the table's needs normalisation
+first, which is not built.
 
 ## Data quality (gates, not dashboards)
-Great Expectations suites and dbt tests (data tests and a unit test) run inside
-the DAG and fail it before bad data reaches gold: row-volume anomaly, value ranges, null and
-uniqueness on keys, and referential integrity on dimension keys.
+The bronze gate (Great Expectations plus plain checks) runs before dbt and fails the run: a
+row-count floor, every requested month present, null and range checks on keys and values, and one
+weather row per hour of each month. dbt then enforces not-null and uniqueness on keys and
+referential integrity from `fact_trips` to its dimensions, and a unit test pins the silver filter.
 
 ## Serving
 - Metabase dashboards on the gold marts.
-- FastAPI `/metrics` over `mart_zone_hourly_demand`, parameterized by zone and row limit, served from Trino locally or Athena on AWS.
+- FastAPI `/metrics/zone-demand` over `mart_zone_hourly_demand`, parameterized by zone and row
+  limit, served from Trino locally or Athena on AWS.
+- A static site (`site/`) built from a JSON export of the gold layer.
 
-## Lineage and docs
-OpenLineage events from Airflow and dbt give column-level lineage, alongside a published dbt docs site.
+## Future work
+- OpenLineage events from Airflow and dbt, and a published dbt docs site.
+- A Delta Lake variant of the gold layer.
+- Iceberg maintenance: compaction and snapshot expiry.

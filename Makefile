@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 DBT_DIR := dbt/urbanflow
 
-.PHONY: help up down seed build test demo lint api measure tf-init tf-apply tf-destroy deploy-aws
+.PHONY: help up down seed build test demo lint api measure metabase tf-init tf-apply tf-destroy deploy-aws
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -43,7 +43,7 @@ metabase: ## Fetch the Trino driver, start Metabase, build the mobility dashboar
 	docker compose up -d metabase
 	python -m scripts.setup_metabase
 
-measure: ## Benchmark Athena/Trino bytes-scanned before/after optimization
+measure: ## One-day scan on local Trino: rows and bytes read (EXPLAIN ANALYZE)
 	python -m scripts.measure_scan
 
 demo: up seed build test ## One-command end-to-end on the sample slice

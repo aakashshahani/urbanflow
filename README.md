@@ -9,7 +9,8 @@ UrbanFlow is a batch data lakehouse for urban-mobility analytics. It ingests NYC
 and hourly weather, lands them as Apache Iceberg tables on object storage, models them with dbt
 into a star schema, and serves the result through a Metabase dashboard and a FastAPI metrics
 endpoint. The same Iceberg SQL runs two ways: for free on a local stack (an S3-compatible store, an Iceberg REST
-catalog, and Trino), and on real AWS (S3, Glue, and Athena) for the final deploy.
+catalog, and Trino), and on real AWS (S3, Glue, and Athena), where it ran once on July 21 2026
+before I tore the stack down. The live map is a static export of the gold layer.
 
 The data is modelled as a marketplace. The gold layer answers how demand, revenue, and trip
 patterns move by zone and hour against the weather, the kind of question a pricing or supply
@@ -33,7 +34,7 @@ Every number is produced by the pipeline on real NYC TLC data, not estimated:
 
 | Result | Measured | How |
 |--------|----------|-----|
-| Bytes scanned for a single-day query on Athena | 4.81 MB to 0.13 MB, **97.4% fewer** | day-partitioning `fact_trips`; measured on real Athena (and locally with `scripts/measure_scan.py`) |
+| Bytes scanned for a single-day query on Athena | 4.81 MB to 0.13 MB, **about 97% fewer** | day-partitioning `fact_trips`; measured on real Athena on July 21 2026 (stack since destroyed). Locally, `scripts/measure_scan.py` shows rows read cut 97.4% (2,871,948 to 74,842) and physical bytes cut 51% (4.58 MB to 2.23 MB) |
 | Duplicate trips after an incremental re-run | **0** (row count held at 2,871,948) | idempotent Iceberg `MERGE` on a deterministic `trip_key` |
 | Trips ingested then modeled | 2,964,624 bronze to 2,871,948 fact | silver drops 92,620 rows (non-positive fares, zero distances, 18 rows dated outside their month); gold drops 56 trips that end before they start. A guard against exact duplicates removed none this month |
 | Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 19 dbt data tests and a unit test fail the DAG |
@@ -41,12 +42,14 @@ Every number is produced by the pipeline on real NYC TLC data, not estimated:
 The sample is one month; the same pipeline scales to the full 100M+ row TLC history by adding
 months to the ingest. The star schema serves a Metabase dashboard and a FastAPI `/metrics` endpoint.
 
-The whole pipeline has been run end to end **both locally (Trino over a local S3 store) and on real AWS**
-(S3 + Glue + Athena, provisioned by Terraform): 25 dbt models and tests green on Athena, with the
-bytes-scanned figure below measured from Athena's own query statistics.
+The whole pipeline runs end to end locally (Trino over a local S3 store), and CI runs it on every
+push. It also ran once on real AWS (S3 + Glue + Athena, provisioned by Terraform): on July 21 2026
+I measured 25 dbt models and tests green on Athena and took the bytes-scanned figure above from
+Athena's own query statistics. That stack has since been destroyed, so the Athena numbers are from
+that run and CI does not re-check them.
 
 <p align="center">
-  <img src="assets/scan_reduction.png" alt="Athena bytes scanned cut 97.4% by day-partitioning" width="70%">
+  <img src="assets/scan_reduction.png" alt="Athena bytes scanned for a one-day query, about 97% lower after day-partitioning" width="70%">
 </p>
 
 ## Architecture
@@ -55,17 +58,19 @@ bytes-scanned figure below measured from Athena's own query statistics.
 flowchart LR
     TLC[NYC TLC trips<br/>Parquet] --> ING[Airflow ingest<br/>PyArrow]
     WX[Open-Meteo<br/>weather API] --> ING
-    ZONE[Taxi-zone lookup] --> ING
     ING --> BRONZE[(BRONZE<br/>raw Iceberg)]
     BRONZE --> SILVER[SILVER<br/>dbt: cleaned, conformed]
     SILVER --> GOLD[GOLD star schema<br/>fact_trips + dims]
+    ZONE[Taxi-zone lookup<br/>dbt seed + SCD2 snapshot] --> GOLD
     GOLD --> MART[mart_zone_hourly_demand]
     GOLD --> ENGINE{Trino local<br/>Athena on AWS}
     MART --> ENGINE
     ENGINE --> BI[Metabase]
     ENGINE --> API[FastAPI /metrics]
-    GE[Great Expectations<br/>+ dbt tests] -.gates.-> SILVER
-    GE -.gates.-> GOLD
+    ENGINE --> SITE[Static site<br/>JSON export]
+    GE[Great Expectations<br/>bronze gate] -.gates.-> BRONZE
+    DBTT[dbt tests] -.gates.-> SILVER
+    DBTT -.gates.-> GOLD
 ```
 
 A longer walkthrough of the design and the cost model is in
@@ -91,11 +96,11 @@ a quality gate blocks bad data, and only then does dbt build the marts.
 
 ## Local and AWS, same Iceberg
 
-The pipeline builds and iterates entirely on a free local stack, then stands up real AWS once
-with Terraform to capture screenshots and a live Athena query, then tears it down. One switch,
+The pipeline builds and iterates entirely on a free local stack. I stood up real AWS once with
+Terraform, on July 21 2026, for a live Athena run, then tore it down. One switch,
 `URBANFLOW_TARGET`, flips the backend.
 
-| Layer | Local (free) | AWS (final deploy) |
+| Layer | Local (free) | AWS (ran once, since torn down) |
 |-------|--------------|--------------------|
 | Object store | SeaweedFS (S3-compatible) | S3 |
 | Iceberg catalog | Iceberg REST | Glue Data Catalog |
@@ -104,8 +109,8 @@ with Terraform to capture screenshots and a live Athena query, then tears it dow
 | Orchestration | Airflow (docker compose) | Airflow (docker compose), never MWAA |
 | Infrastructure | not needed | Terraform, `terraform destroy` when done |
 
-The one-time AWS deploy runs on serverless, pay-per-use services with tiny data, so it costs
-under two dollars. The design avoids the expensive traps on purpose: no MWAA, no Redshift, and
+The one AWS run used serverless, pay-per-use services with tiny data and cost under two dollars
+(July 21 2026). The design avoids the expensive traps on purpose: no MWAA, no Redshift, and
 no VPC or NAT gateway. See the cost model in the docs.
 
 ## Quick start
@@ -126,11 +131,17 @@ accepts any key, Trino has no auth, and Metabase's admin password comes from `.e
 
 Re-running a month is safe: ingestion replaces that month's bronze rows instead of
 appending duplicates, and `fact_trips` merges on `trip_key`. To backfill through
-Airflow, trigger `urbanflow_pipeline` with `{"months": ["2023-11", "2023-12"]}`.
+Airflow, trigger `urbanflow_pipeline` with `{"months": ["2024-02"]}`.
+
+Two limits I know about. Backfills have been tested for 2024-01 only: a month whose TLC file has
+different columns or types from the bronze table fails the write and needs normalising first, which
+is not built. And the fact only re-reads new months plus the newest one, so re-ingesting an older
+month, or a corrected TLC file that drops rows, leaves its old rows in `fact_trips` until that
+month is rebuilt by hand.
 The local Iceberg REST catalog keeps its metadata in memory, so after `make down`
 re-run `make seed` before `make build`.
 
-AWS, for the final deploy only:
+AWS (costs money; this is how the one run on July 21 2026 was done):
 
 ```bash
 make tf-apply    # provision S3, Glue, Athena
@@ -145,30 +156,34 @@ urbanflow/
   ingestion/       Python ingestion (TLC trips, weather API) into bronze Iceberg via PyArrow
   airflow/dags/    DAGs: SLAs, retries, dynamic task mapping, param-driven backfills
   dbt/urbanflow/   staging, marts, an SCD2 snapshot, data tests and a unit test
-  quality/         Great Expectations suites that fail the pipeline
-  terraform/       AWS-ready infrastructure (S3, Glue, Athena)
+  quality/         the bronze quality gate (Great Expectations) that fails the pipeline
+  terraform/       AWS infrastructure (S3, Glue, Athena), applied once and destroyed
   api/             FastAPI /metrics over the gold marts
-  scripts/         measure_scan.py bytes-scanned benchmark, helpers
-  tests/           pytest on operators and ingestion
+  scripts/         pipeline checks, the scan benchmark, the site export, Metabase setup
+  site/            the static map at urbanflow-nyc.vercel.app and its data export
+  metabase/        Metabase plugin folder (the Trino driver is fetched by `make metabase`)
+  trino/           Trino catalog config for the local stack
+  assets/          README images
+  docs/            architecture and cost notes
+  tests/           pytest on ingestion, the quality gate, the API and the pipeline checks
   .github/workflows/ci.yml
 ```
 
 ## Design decisions
 
 - **Iceberg over Delta.** The query engine is Athena, whose native ACID table format is Iceberg,
-  with first-class Glue support, so Iceberg fits the AWS stack without friction. It is also the
-  higher-signal table format for these workloads: Netflix created it and Amazon, Airbnb, and
-  Stripe run on it. Delta solves the same problem in the Databricks world and is a small follow-up
-  if that becomes the target.
+  with first-class Glue support, so Iceberg fits the AWS stack without friction. It was created at
+  Netflix and is widely adopted. Delta solves the same problem in the Databricks world and is a
+  small follow-up.
 - **Athena over a managed warehouse.** For a partitioned Parquet and Iceberg workload queried
   occasionally, a serverless engine that reads files in place costs pennies and needs nothing
   running. A Redshift cluster left on would cost more in a day than this whole project.
 - **Local first, on the same engine family.** Trino locally and Athena on AWS both speak the same
   Iceberg SQL, so development is free and offline, and the AWS deploy is a backend swap rather than
   a rewrite.
-- **SCD Type 2 on the zone dimension.** Taxi zones are renamed and added over time, so the zone
-  dimension genuinely changes, which makes Type 2 history the right model instead of a decorative
-  one bolted onto a static lookup.
+- **SCD Type 2 on the zone dimension.** The zone dimension is modelled as SCD Type 2 with a dbt
+  snapshot, so a renamed or redrawn zone keeps its history. The TLC lookup did not change in this
+  sample, so every zone has one version.
 - **Quality gates, not quality dashboards.** Great Expectations and dbt tests run inside the DAG
   and fail it before bad data reaches gold, so volume, value ranges, and key integrity are
   enforced rather than merely observed.
@@ -182,13 +197,14 @@ than 10% of fares, distances or passenger counts are blank, or when more than 1%
 distances (5% of passenger counts) fall outside sane ranges. Weather must have one row for every
 hour of each month and under 1% missing temperatures. The dbt tests enforce not-null and uniqueness on every
 key and referential integrity from `fact_trips` to its dimensions, and a dbt unit test pins the
-silver filter (a zero-distance or non-positive-fare trip never reaches silver). A failure stops the run before the gold
+silver filter (a zero-distance or non-positive-fare trip never reaches silver). Records identical
+in pickup and dropoff time, zones, distance, fare and passengers are treated as one trip. A failure stops the run before the gold
 layer is written, so a bad load never reaches the dashboard.
 
 ## Testing
 
 ```bash
-pytest -q                       # ingestion and operator unit tests
+pytest -q                       # ingestion, quality gate, API and pipeline-check unit tests
 cd dbt/urbanflow && dbt test    # dbt schema tests and unit tests
 python -m quality.run_checks    # Great Expectations suites
 ```
