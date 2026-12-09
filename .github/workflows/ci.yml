@@ -136,6 +136,25 @@ jobs:
           print(f"zone 132 (JFK): {sum(row['trip_count'] for row in rows):,} trips in the last 24 hours of data")
           PY
 
+      # The zone lookup never changes in the sample, so rename one zone here and check the
+      # snapshot opens a second version: the old one closed, the new one current.
+      - name: SCD2 keeps the old version of a renamed zone
+        run: |
+          sed -i 's/^1,"EWR","Newark Airport",/1,"EWR","Newark Liberty Airport",/' dbt/urbanflow/seeds/taxi_zone_lookup.csv
+          grep -q '^1,"EWR","Newark Liberty Airport",' dbt/urbanflow/seeds/taxi_zone_lookup.csv
+          (cd dbt/urbanflow && dbt seed --target local --profiles-dir . --select taxi_zone_lookup \
+            && dbt snapshot --target local --profiles-dir . \
+            && dbt build --target local --profiles-dir . --select dim_zone)
+          python - <<'PY'
+          from scripts.check_pipeline import _row
+          versions = _row("select count(*), count_if(dbt_valid_to is null), "
+                          "max_by(zone_name, dbt_valid_from) from snapshots.zone_snapshot where zone_id = 1")
+          assert versions == (2, 1, "Newark Liberty Airport"), versions
+          current = _row("select count(*) from gold.dim_zone where is_current")[0]
+          assert current == 265, current
+          print("zone 1: 2 versions, 1 current, renamed; 265 current zones")
+          PY
+
       - name: Stack logs on failure
         if: failure()
         run: docker compose logs --tail 100

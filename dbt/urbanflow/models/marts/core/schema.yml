@@ -3,6 +3,10 @@ version: 2
 models:
   - name: dim_zone
     description: SCD Type 2 taxi-zone dimension with valid_from / valid_to history.
+    data_tests:
+      # a zone can have many versions, but only one starting at any moment
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [zone_id, valid_from]
     columns:
       - name: zone_id
         data_tests: [not_null]
@@ -51,7 +55,10 @@ models:
 
 unit_tests:
   - name: stg_yellow_trips_drops_invalid_rows
-    description: Non-positive fare or zero-distance trips must not reach silver.
+    description: >
+      Non-positive fare or zero-distance trips must not reach silver, and neither must rows
+      with no pickup time or a pickup outside their source month (stray years, or the first
+      second of the next month). The last second of the month stays.
     model: stg_yellow_trips
     given:
       - input: source('bronze', 'yellow_trips')
@@ -59,6 +66,11 @@ unit_tests:
           - {tpep_pickup_datetime: "2024-01-01 00:00:00", tpep_dropoff_datetime: "2024-01-01 00:12:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 3.1, total_amount: 18.5, _source_month: "2024-01"}
           - {tpep_pickup_datetime: "2024-01-01 01:00:00", tpep_dropoff_datetime: "2024-01-01 01:05:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 0.0, total_amount: 9.0, _source_month: "2024-01"}
           - {tpep_pickup_datetime: "2024-01-01 02:00:00", tpep_dropoff_datetime: "2024-01-01 02:20:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 5.0, total_amount: -1.0, _source_month: "2024-01"}
+          - {tpep_pickup_datetime: "2002-12-31 23:00:00", tpep_dropoff_datetime: "2002-12-31 23:10:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 2.0, total_amount: 12.0, _source_month: "2024-01"}
+          - {tpep_pickup_datetime: null, tpep_dropoff_datetime: "2024-01-02 00:10:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 2.0, total_amount: 12.0, _source_month: "2024-01"}
+          - {tpep_pickup_datetime: "2024-02-01 00:00:00", tpep_dropoff_datetime: "2024-02-01 00:09:00", pulocationid: 100, dolocationid: 200, passenger_count: 1, trip_distance: 2.0, total_amount: 12.0, _source_month: "2024-01"}
+          - {tpep_pickup_datetime: "2024-01-31 23:59:59", tpep_dropoff_datetime: "2024-02-01 00:08:00", pulocationid: 101, dolocationid: 201, passenger_count: 2, trip_distance: 2.5, total_amount: 14.0, _source_month: "2024-01"}
     expect:
       rows:
         - {pickup_zone_id: 100, dropoff_zone_id: 200, passenger_count: 1, trip_distance: 3.1, total_amount: 18.5, source_month: "2024-01"}
+        - {pickup_zone_id: 101, dropoff_zone_id: 201, passenger_count: 2, trip_distance: 2.5, total_amount: 14.0, source_month: "2024-01"}

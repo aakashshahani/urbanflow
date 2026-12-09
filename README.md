@@ -37,7 +37,7 @@ Every number is produced by the pipeline on real NYC TLC data, not estimated:
 | Bytes scanned for a single-day query on Athena | 4.81 MB to 0.13 MB, **about 97% fewer** | day-partitioning `fact_trips`; measured on real Athena on July 21 2026 (stack since destroyed). Locally, `scripts/measure_scan.py` shows rows read cut 97.4% (2,871,948 to 74,842) and physical bytes cut 51% (4.58 MB to 2.23 MB) |
 | Duplicate trips after an incremental re-run | **0** (row count held at 2,871,948) | idempotent Iceberg `MERGE` on a deterministic `trip_key` |
 | Trips ingested then modeled | 2,964,624 bronze to 2,871,948 fact | silver drops 92,620 rows (non-positive fares, zero distances, 18 rows dated outside their month); gold drops 56 trips that end before they start. A guard against exact duplicates removed none this month |
-| Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 19 dbt data tests and a unit test fail the DAG |
+| Bad data reaching the gold layer | **blocked** | Great Expectations gate on the 2.96M bronze rows plus 20 dbt data tests and a unit test fail the DAG |
 
 The sample is one month; the same pipeline scales to the full 100M+ row TLC history by adding
 months to the ingest. The star schema serves a Metabase dashboard and a FastAPI `/metrics` endpoint.
@@ -192,7 +192,8 @@ urbanflow/
   a rewrite.
 - **SCD Type 2 on the zone dimension.** The zone dimension is modelled as SCD Type 2 with a dbt
   snapshot, so a renamed or redrawn zone keeps its history. The TLC lookup did not change in this
-  sample, so every zone has one version.
+  sample, so every zone has one version; CI renames one zone and checks that a second version
+  opens and the old one closes.
 - **Quality gates, not quality dashboards.** Great Expectations and dbt tests run inside the DAG
   and fail it before bad data reaches gold, so volume, value ranges, and key integrity are
   enforced rather than merely observed.
@@ -229,8 +230,9 @@ CI (GitHub Actions) has two jobs on every push and pull request:
   before they start, and a one-day query reads under 5% of it (it reads 2.6%, one day's
   partition). The month's trips and weather are then re-ingested and silver, gold and the weather
   dimension rebuilt; row counts, exact sums and a trip-key checksum across bronze, silver and gold
-  must match the line taken before, so a duplicate in any layer fails the build. Finally the
-  metrics API answers from the gold layer.
+  must match the line taken before, so a duplicate in any layer fails the build. The metrics API
+  then answers from the gold layer, and a renamed zone must come out of the snapshot as a second
+  version.
 
 ## Things that went wrong
 
