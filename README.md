@@ -176,8 +176,11 @@ urbanflow/
 ## Data quality
 
 Suites and tests run as pipeline steps, not as an afterthought. The bronze gate fails when a
-requested month has no rows (a volume anomaly), when keys are null, or when fares, distances and
-passenger counts fall outside sane ranges; the dbt tests enforce not-null and uniqueness on every
+requested month has no rows, when the load has fewer than 1,000,000 trips (`GATE_MIN_ROWS`
+overrides it), when a pickup time or zone is null, when a zone id is outside 1 to 265, when more
+than 10% of fares, distances or passenger counts are blank, or when more than 1% of fares and
+distances (5% of passenger counts) fall outside sane ranges. Weather must have one row for every
+hour of each month and under 1% missing temperatures. The dbt tests enforce not-null and uniqueness on every
 key and referential integrity from `fact_trips` to its dimensions, and a dbt unit test pins the
 silver filter (a zero-distance or non-positive-fare trip never reaches silver). A failure stops the run before the gold
 layer is written, so a bad load never reaches the dashboard.
