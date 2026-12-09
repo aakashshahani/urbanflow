@@ -202,7 +202,8 @@ footer { padding: 24px clamp(16px, 4vw, 48px) 40px; color: var(--ink-3); font-si
 }
 
 @media (max-width: 900px) {
-  .hero, .band { grid-template-columns: 1fr; }
+  .hero, .band { grid-template-columns: minmax(0, 1fr); }
+  .hero > *, .band > * { min-width: 0; }
   .steps { grid-template-columns: 1fr; }
   .map-wrap { order: -1; }
   .bar nav a:not(:last-child) { display: none; }
@@ -211,3 +212,6 @@ footer { padding: 24px clamp(16px, 4vw, 48px) 40px; color: var(--ink-3); font-si
 @media (prefers-reduced-motion: reduce) {
   #map path { transition: none; }
 }
+
+.lede + .note { margin: -12px 0 20px; }
+#map path:focus-visible { outline: none; stroke: var(--ink); stroke-width: 2; }

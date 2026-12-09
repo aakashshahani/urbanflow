@@ -85,6 +85,15 @@ demand by pickup zone, the daily commute curve, and trips against temperature.
   <img src="assets/dashboard.png" alt="UrbanFlow Mobility dashboard in Metabase" width="100%">
 </p>
 
+## The site
+
+`site/` is a static page (D3, no build step) hosted on Vercel. Its numbers come from the JSON in
+`site/data/`, which `python -m scripts.export_site_data site/data` writes from the gold layer on
+the local stack. `zones.topo.json` is the TLC taxi-zone boundaries (the `taxi_zones` shapefile
+TLC publishes), converted to TopoJSON once by hand; no script in this repo produces it. A unit
+test checks that the exported files agree with each other and with the fact table's 2,871,948
+trips. The weekday average includes two holidays, New Year's Day and Martin Luther King Jr. Day.
+
 ## Orchestration
 
 Airflow runs the daily pipeline: dynamic task mapping fans out ingestion per month for backfills,

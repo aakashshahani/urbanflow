@@ -9,7 +9,7 @@ venv/
 .ruff_cache/
 
 # data (never commit datasets)
-data/
+/data/
 *.parquet
 *.csv
 !dbt/urbanflow/seeds/*.csv

@@ -42,27 +42,46 @@ const zonesSel = svg.append("g").selectAll("path")
   .data(geo.features)
   .join("path")
   .attr("d", path)
-  .attr("data-id", (f) => f.properties.id);
+  .attr("data-id", (f) => f.properties.id)
+  .attr("tabindex", 0)
+  .attr("aria-label", (f) => {
+    const z = zoneById.get(String(f.properties.id));
+    return z ? `${z.zone_name}, ${z.borough}` : `Zone ${f.properties.id}`;
+  });
 
 const tip = d3.select("#tip");
 const wrap = document.querySelector(".map-wrap");
+// Under one trip a day, an hourly average is noise, so those zones get a count instead.
+const LOW_MONTH_TRIPS = 31;
+function showTip(f, x, y) {
+  const id = String(f.properties.id);
+  const z = zoneById.get(id);
+  const hours = zoneHours[id]?.[state.day] ?? [];
+  const busiest = hours.length ? d3.maxIndex(hours) : null;
+  const low = !z || z.trips < LOW_MONTH_TRIPS;
+  tip.html(
+    `<b>${z ? z.zone_name : "Zone " + id}</b> <span class="sub">${z ? z.borough : ""}</span><br>` +
+    (low
+      ? `fewer than ${LOW_MONTH_TRIPS} trips in January`
+      : `${fmt(Math.round(value(id)))} pickups an hour at ${hourLabel(state.hour)}` +
+        (busiest !== null && hours[busiest] > 0 ? `<br><span class="sub">busiest at ${hourLabel(busiest)}</span>` : "")),
+  )
+    .style("left", `${Math.max(0, Math.min(x + 14, wrap.clientWidth - 250))}px`)
+    .style("top", `${y + 14}px`)
+    .style("opacity", 1);
+}
+const hideTip = () => tip.style("opacity", 0);
 zonesSel
-  .on("mousemove", (event, f) => {
-    const id = String(f.properties.id);
-    const z = zoneById.get(id);
-    const hours = zoneHours[id]?.[state.day] ?? [];
-    const busiest = hours.length ? d3.maxIndex(hours) : null;
+  .on("mousemove click", (event, f) => {
     const [x, y] = d3.pointer(event, wrap);
-    tip.html(
-      `<b>${z ? z.zone_name : "Zone " + id}</b> <span class="sub">${z ? z.borough : ""}</span><br>` +
-      `${fmt(Math.round(value(id)))} pickups an hour at ${hourLabel(state.hour)}` +
-      (busiest !== null && hours[busiest] > 0 ? `<br><span class="sub">busiest at ${hourLabel(busiest)}</span>` : ""),
-    )
-      .style("left", `${Math.min(x + 14, wrap.clientWidth - 250)}px`)
-      .style("top", `${y + 14}px`)
-      .style("opacity", 1);
+    showTip(f, x, y);
   })
-  .on("mouseleave", () => tip.style("opacity", 0));
+  .on("focus", (event, f) => {
+    // keyboard: anchor the tooltip on the zone itself
+    const box = event.currentTarget.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
+    showTip(f, box.left - outer.left + box.width / 2, box.top - outer.top + box.height / 2);
+  })
+  .on("mouseleave blur", hideTip);
 
 function legend() {
   const stops = d3.range(0, 1.0001, 0.1).map((t) => color(peak * t * t)).join(",");
@@ -200,6 +219,7 @@ const month = cityHours.map((r) => ({
   const change = d3.mean(ratios) - 1;
   document.querySelector("[data-rain]").textContent =
     `${Math.abs(Math.round(change * 100))}% ${change < 0 ? "fewer" : "more"}`;
+  document.querySelector("[data-wet]").textContent = fmt(month.filter((d) => d.rain > 0).length);
 }
 
 function monthCharts() {
