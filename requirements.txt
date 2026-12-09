@@ -1,3 +1,8 @@
+# Everything for local development: the pipeline on Trino or Athena, the API,
+# tests and linters. CI uses the smaller requirements-ci.txt (lint + unit tests) and
+# requirements-e2e.txt (the pinned January 2024 end-to-end run); the dev tools below are
+# pinned to the same versions CI uses so lint results match.
+
 # Ingestion / core
 pyarrow>=15.0.0
 pandas>=2.2.0
@@ -8,7 +13,7 @@ python-dotenv>=1.0.0
 # Lakehouse query / catalog
 trino>=0.328.0
 pyathena>=3.0.0
-pyiceberg[s3fs,glue]>=0.8.0
+pyiceberg[s3fs,glue]>=0.11.0
 
 # dbt (both adapters; pick per target)
 dbt-core>=1.8.0
@@ -21,8 +26,10 @@ great-expectations>=1.0,<2.0
 # API
 fastapi>=0.110.0
 uvicorn[standard]>=0.29.0
+httpx>=0.27.0  # FastAPI's TestClient
 
 # Dev / test
 pytest>=8.0.0
-ruff>=0.4.0
-sqlfluff>=3.0.0
+pyyaml>=6.0
+ruff==0.17.6  # same pins as requirements-ci.txt
+sqlfluff==4.6.0
