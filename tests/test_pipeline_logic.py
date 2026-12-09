@@ -40,7 +40,7 @@ def test_tlc_fetch_month_stamps_lineage_on_every_row(monkeypatch):
         seen["url"] = url
         return _Resp(content=_parquet_bytes(raw))
 
-    monkeypatch.setattr(tlc.requests, "get", fake_get)
+    monkeypatch.setattr(tlc.http_utils, "get", fake_get)
     out = tlc.fetch_month("yellow", "2024-01")
 
     assert seen["url"].endswith("/yellow_tripdata_2024-01.parquet")
@@ -64,7 +64,7 @@ def test_weather_fetch_month_asks_for_new_york_local_hours(monkeypatch):
         seen["params"] = params
         return _Resp(payload={"hourly": hourly})
 
-    monkeypatch.setattr(weather.requests, "get", fake_get)
+    monkeypatch.setattr(weather.http_utils, "get", fake_get)
     out = weather.fetch_month(40.7, -74.0, "2024-01")
 
     params = seen["params"]

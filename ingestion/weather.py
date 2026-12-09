@@ -13,8 +13,8 @@ import os
 import sys
 
 import pyarrow as pa
-import requests
 
+from ingestion import http_utils
 from ingestion.io_utils import write_bronze
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
@@ -38,8 +38,7 @@ def fetch_month(lat: float, lon: float, month: str) -> pa.Table:
         "timezone": "America/New_York",
     }
     print(f"  fetching weather {month} @ ({lat},{lon})", flush=True)
-    resp = requests.get(ARCHIVE_URL, params=params, timeout=60)
-    resp.raise_for_status()
+    resp = http_utils.get(ARCHIVE_URL, params=params, timeout=60)
     hourly = resp.json()["hourly"]
     table = pa.table(
         {
@@ -59,14 +58,15 @@ def ingest(lat: float, lon: float, months: list[str]) -> None:
     for month in months:
         table = fetch_month(lat, lon, month)
         identifier = write_bronze("weather_hourly", table, replace_month=month)
-        print(f"  -> appended to {identifier}", flush=True)
+        print(f"  -> wrote {identifier} (month {month} replaced)", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Ingest hourly weather into bronze Iceberg")
     parser.add_argument("--lat", type=float, default=float(os.getenv("WEATHER_LAT", "40.7128")))
     parser.add_argument("--lon", type=float, default=float(os.getenv("WEATHER_LON", "-74.0060")))
-    parser.add_argument("--months", nargs="+", default=[os.getenv("TLC_MONTHS", "2024-01")])
+    parser.add_argument("--months", nargs="+", type=http_utils.month,
+                        default=[os.getenv("TLC_MONTHS", "2024-01")])
     args = parser.parse_args(argv)
     ingest(args.lat, args.lon, args.months)
     return 0

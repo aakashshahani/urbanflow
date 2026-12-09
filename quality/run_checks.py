@@ -61,7 +61,9 @@ def run_all(months: list[str] | None = None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the bronze quality gate")
-    parser.add_argument("--months", nargs="*", help="YYYY-MM months to check (default: all)")
+    from ingestion.http_utils import month
+
+    parser.add_argument("--months", nargs="*", type=month, help="YYYY-MM months to check (default: all)")
     args = parser.parse_args(argv)
     try:
         run_all(args.months or None)

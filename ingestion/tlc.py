@@ -12,12 +12,14 @@ import sys
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-import requests
 
+from ingestion import http_utils
 from ingestion.io_utils import write_bronze
 
 TLC_BASE = "https://d37ci6vzurychx.cloudfront.net/trip-data"
-DATASETS = {"yellow", "green", "fhvhv"}
+# Silver, the quality gate and dbt are built for yellow cabs only, so only yellow is
+# accepted (green and FHV trips have different columns and are not modelled).
+DATASETS = {"yellow"}
 
 
 def _url(dataset: str, month: str) -> str:
@@ -28,8 +30,7 @@ def fetch_month(dataset: str, month: str) -> pa.Table:
     """Download one month of trip data as a PyArrow table."""
     url = _url(dataset, month)
     print(f"  fetching {url}", flush=True)
-    resp = requests.get(url, timeout=120)
-    resp.raise_for_status()
+    resp = http_utils.get(url, timeout=120)
     table = pq.read_table(io.BytesIO(resp.content))
     # Stamp lineage columns so bronze rows are traceable to their source partition.
     # pa.repeat builds the column natively — no multi-million-element Python list.
@@ -47,7 +48,7 @@ def ingest(dataset: str, months: list[str]) -> None:
         table = fetch_month(dataset, month)
         # replace_month: re-running a month replaces it instead of duplicating it
         identifier = write_bronze(f"{dataset}_trips", table, replace_month=month)
-        print(f"  -> appended to {identifier}", flush=True)
+        print(f"  -> wrote {identifier} (month {month} replaced)", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--months",
         nargs="+",
+        type=http_utils.month,
         default=[os.getenv("TLC_MONTHS", "2024-01")],
         help="one or more YYYY-MM values",
     )
