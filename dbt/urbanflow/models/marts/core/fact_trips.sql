@@ -1,7 +1,8 @@
 -- Central fact at one row per trip, with foreign keys to the conformed dimensions.
 -- Incremental by source month: each run processes months not yet in the fact (so a
--- backfill of an earlier month is picked up) plus the latest month again (late or
--- replaced rows); the Iceberg MERGE keeps re-runs idempotent (no duplicate trips).
+-- backfill of an earlier month is picked up) plus the months named in --vars, or the
+-- newest one if none are. For those, trips the source no longer has are deleted first
+-- (macros/fact_trips.sql); the Iceberg MERGE keeps re-runs idempotent.
 {# Iceberg day-partitioning, expressed per adapter: Athena uses partitioned_by,
    Trino uses the iceberg partitioning table property. Both prune a single-day scan. #}
 {% if target.type == 'athena' %}
@@ -11,6 +12,7 @@
         incremental_strategy='merge',
         unique_key='trip_key',
         on_schema_change='append_new_columns',
+        pre_hook="{{ delete_withdrawn_trips() }}",
         table_type='iceberg',
         partitioned_by=["day(pickup_ts)"],
     )
@@ -22,6 +24,7 @@
         incremental_strategy='merge',
         unique_key='trip_key',
         on_schema_change='append_new_columns',
+        pre_hook="{{ delete_withdrawn_trips() }}",
         table_type='iceberg',
         properties={'partitioning': "ARRAY['day(pickup_ts)']"},
     )
@@ -36,25 +39,13 @@ with trips as (
             select distinct loaded.source_month from {{ this }} as loaded
             where loaded.source_month is not null
         )
-        or stg.source_month = (select max(latest.source_month) from {{ this }} as latest)
+        or stg.source_month in {{ reprocessed_months() }}
     {% endif %}
 ),
 
 keyed as (
     select
-        -- deterministic natural key over the full trip attributes so a replayed row
-        -- merges instead of duplicating (idempotent backfills)
-        -- coalesce nullable parts: real TLC rows carry null passenger_count and
-        -- dropoff zone, and concatenating a null in Trino yields a null key
-        to_hex(md5(to_utf8(
-            cast(pickup_ts as varchar) || '|'
-            || cast(dropoff_ts as varchar) || '|'
-            || cast(pickup_zone_id as varchar) || '|'
-            || coalesce(cast(dropoff_zone_id as varchar), '') || '|'
-            || cast(trip_distance as varchar) || '|'
-            || cast(total_amount as varchar) || '|'
-            || coalesce(cast(passenger_count as varchar), '')
-        )))                                                as trip_key,
+        {{ trip_key() }}                                   as trip_key,
         cast(pickup_ts as date)                            as pickup_date,
         cast(date_format(pickup_ts, '%Y%m%d') as integer)  as pickup_date_key,
         cast(date_format(pickup_ts, '%Y%m%d%H') as bigint) as pickup_weather_key,

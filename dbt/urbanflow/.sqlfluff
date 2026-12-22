@@ -9,6 +9,7 @@ exclude_rules = ST06
 
 [sqlfluff:templater:jinja]
 apply_dbt_builtins = True
+load_macros_from_path = macros
 
 [sqlfluff:templater:jinja:context]
 # Rendered as the local Trino target; the Athena branch of fact_trips' config is
