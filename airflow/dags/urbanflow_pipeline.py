@@ -1,8 +1,8 @@
-"""UrbanFlow daily pipeline: ingest bronze, gate quality, build dbt marts.
+"""UrbanFlow monthly pipeline: ingest bronze, gate quality, build dbt marts.
 
 Modern Airflow patterns on show: dynamic task mapping over months for backfills,
-SLAs, exponential-backoff retries, and a quality gate that fails the run before
-dbt writes the gold layer.
+a time limit on the build, exponential-backoff retries, and a quality gate that fails
+the run before dbt writes the gold layer.
 """
 from __future__ import annotations
 
@@ -19,20 +19,18 @@ DEFAULT_ARGS = {
     "retry_delay": timedelta(minutes=2),
     "retry_exponential_backoff": True,
 }
-# SLA is set on the final non-mapped task below: Airflow forbids SLAs on the
-# dynamically mapped ingest tasks.
 
 
 @dag(
     dag_id="urbanflow_pipeline",
-    schedule="@daily",
+    schedule="@monthly",
     start_date=datetime(2024, 1, 1),
     catchup=False,
     default_args=DEFAULT_ARGS,
     tags=["urbanflow", "lakehouse"],
     # Which TLC months to load. Trigger with {"months": ["2024-02"]} to backfill;
-    # ingestion replaces a month on re-run, so scheduled runs are idempotent. Backfill is
-    # tested for 2024-01 only: a month whose TLC columns or types differ from the bronze
+    # ingestion replaces a month on re-run, so scheduled runs are idempotent. 2024-01
+    # and 2024-02 load together; a month whose TLC columns or types differ from the bronze
     # table needs normalising first, which is not built.
     params={
         "months": Param(
@@ -82,9 +80,12 @@ def urbanflow_pipeline():
         bash_command=(
             "cd /opt/airflow/dbt/urbanflow && "
             "{ [ -d dbt_packages/dbt_utils ] || dbt deps; } && "
-            "dbt build --target local"
+            # The fact replaces the months this run loaded, whether new or corrected.
+            # The Param pattern above allows only YYYY-MM, so this is safe to put in a shell.
+            "dbt build --target local --vars '{{ {\"months\": params.months} | tojson }}'"
         ),
-        sla=timedelta(hours=2),
+        # a hung build fails (and retries) instead of waiting forever
+        execution_timeout=timedelta(hours=2),
     )
 
     [trips, weather] >> gate >> dbt_build
