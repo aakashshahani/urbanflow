@@ -96,7 +96,7 @@ trips. The weekday average includes two holidays, New Year's Day and Martin Luth
 
 ## Orchestration
 
-Airflow runs the daily pipeline: dynamic task mapping fans out ingestion per month for backfills,
+Airflow runs the pipeline monthly, as the TLC publishes: dynamic task mapping fans out ingestion per month for backfills,
 a quality gate blocks bad data, and only then does dbt build the marts.
 
 <p align="center">
@@ -142,11 +142,14 @@ Re-running a month is safe: ingestion replaces that month's bronze rows instead 
 appending duplicates, and `fact_trips` merges on `trip_key`. To backfill through
 Airflow, trigger `urbanflow_pipeline` with `{"months": ["2024-02"]}`.
 
-Two limits I know about. Backfills have been tested for 2024-01 only: a month whose TLC file has
-different columns or types from the bronze table fails the write and needs normalising first, which
-is not built. And the fact only re-reads new months plus the newest one, so re-ingesting an older
-month, or a corrected TLC file that drops rows, leaves its old rows in `fact_trips` until that
-month is rebuilt by hand.
+To replace a month after a correction, ingest it again and name it in the build:
+`dbt build --vars '{"months": ["2024-01"]}'` (the Airflow run does this for the months it loaded).
+Trips the new file no longer has are deleted from `fact_trips`, then the rest are merged. Without the
+variable, dbt processes new months plus the newest one it already has.
+
+One limit I know about: a month whose TLC file has different columns or types from the bronze table
+fails the write and needs normalising first, which is not built. January and February 2024 load
+together as they are.
 The local Iceberg REST catalog keeps its metadata in memory, so after `make down`
 re-run `make seed` before `make build`.
 
@@ -163,7 +166,7 @@ make tf-destroy  # tear it all down
 ```
 urbanflow/
   ingestion/       Python ingestion (TLC trips, weather API) into bronze Iceberg via PyArrow
-  airflow/dags/    DAGs: SLAs, retries, dynamic task mapping, param-driven backfills
+  airflow/dags/    DAGs: a time limit, retries, dynamic task mapping, param-driven backfills
   dbt/urbanflow/   staging, marts, an SCD2 snapshot, data tests and a unit test
   quality/         the bronze quality gate (Great Expectations) that fails the pipeline
   terraform/       AWS infrastructure (S3, Glue, Athena), applied once and destroyed

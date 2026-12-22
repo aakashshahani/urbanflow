@@ -66,7 +66,7 @@ The one AWS run (July 21 2026, stack since destroyed) came in under two dollars:
 pennies, a few dozen Athena queries, and the Glue catalog in the free tier.
 
 ## Orchestration (Airflow)
-One DAG, `urbanflow_pipeline`, on an `@daily` schedule: SLAs, exponential-backoff retries,
+One DAG, `urbanflow_pipeline`, on a `@monthly` schedule (the TLC publishes monthly): a two-hour limit on the build, exponential-backoff retries,
 dynamic task mapping over months, and param-driven backfills (`{"months": [...]}`). A re-run is
 safe because bronze replaces the month and the fact merges on `trip_key`. Backfills have been
 tested for 2024-01 only; a month whose TLC schema differs from the table's needs normalisation
