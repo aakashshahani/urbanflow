@@ -183,6 +183,15 @@ def test_gate_fails_when_a_requested_month_is_missing(monkeypatch):
         run_checks.run_all(["2024-01", "2024-02"])
 
 
+@pytest.mark.parametrize("months", [None, ["2024-01"]], ids=["all months", "one month"])
+def test_gate_fails_on_an_empty_table(monkeypatch, months):
+    from quality import run_checks
+
+    monkeypatch.setattr(run_checks, "load_catalog", lambda: _Catalog(_Table(_bronze([]))))
+    with pytest.raises(run_checks.QualityError, match="zero rows"):
+        run_checks.run_all(months)
+
+
 def test_weather_gate_wants_every_hour_of_the_month():
     from quality.run_checks import QualityError, check_weather, hours_in_month
 
