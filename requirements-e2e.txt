@@ -6,7 +6,7 @@ requests==2.34.2
 python-dotenv==1.2.2
 pyiceberg[s3fs]==0.11.0
 dbt-core==1.8.9
-dbt-trino==1.8.5
+dbt-trino==1.12.0
 great-expectations==1.19.0
 trino==0.338.0
 fastapi==0.139.2
