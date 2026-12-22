@@ -18,7 +18,7 @@ pyiceberg[s3fs,glue]>=0.11.0
 # dbt (both adapters; pick per target)
 dbt-core>=1.8.0
 dbt-trino>=1.8.0
-dbt-athena-community>=1.8.0
+dbt-athena-community>=1.11.3
 
 # Data quality
 great-expectations>=1.0,<2.0
