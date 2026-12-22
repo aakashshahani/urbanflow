@@ -64,7 +64,7 @@ FAULTS = [
     ("pulocationid", [266], "expect_column_values_to_be_between"),
     ("total_amount", [None] * 3, "expect_column_values_to_not_be_null"),        # 15% null
     ("trip_distance", [None] * 3, "expect_column_values_to_not_be_null"),
-    ("passenger_count", [None] * 3, "expect_column_values_to_not_be_null"),
+    ("passenger_count", [None] * 11, "expect_column_values_to_not_be_null"),      # 55% null
     ("total_amount", [200000.0], "expect_column_values_to_be_between"),          # 5% > 1%
     ("trip_distance", [-1.0], "expect_column_values_to_be_between"),
     ("passenger_count", [12.0, 12.0], "expect_column_values_to_be_between"),     # 10% > 5%

@@ -33,8 +33,9 @@ def build_suite(min_rows: int | None = None) -> gx.ExpectationSuite:
     # distance) are enforced downstream by the silver filter and dbt tests, so a real
     # load with the usual refunds and zero-distance trips is not wrongly rejected here.
     # Tolerances: `mostly` lets the rare outlier through (1% for fares and distances,
-    # 5% for passenger counts, 10% nulls in the value columns, since TLC leaves some
-    # passenger counts blank) while still catching a broken load.
+    # 5% for passenger counts, 10% nulls in the value columns) while still catching a
+    # broken load. Passenger counts may be half empty: TLC left 5% blank in January 2024
+    # but 15 to 31% in every 2025 and 2026 month checked.
     suite = gx.ExpectationSuite(name=SUITE_NAME)
     floor = min_rows_from_env() if min_rows is None else min_rows
     suite.add_expectation(gxe.ExpectTableRowCountToBeBetween(min_value=floor))
@@ -43,8 +44,8 @@ def build_suite(min_rows: int | None = None) -> gx.ExpectationSuite:
     suite.add_expectation(
         gxe.ExpectColumnValuesToBeBetween(column="pulocationid", min_value=1, max_value=MAX_ZONE_ID)
     )
-    for column in ("total_amount", "trip_distance", "passenger_count"):
-        suite.add_expectation(gxe.ExpectColumnValuesToNotBeNull(column=column, mostly=0.9))
+    for column, mostly in (("total_amount", 0.9), ("trip_distance", 0.9), ("passenger_count", 0.5)):
+        suite.add_expectation(gxe.ExpectColumnValuesToNotBeNull(column=column, mostly=mostly))
     suite.add_expectation(
         gxe.ExpectColumnValuesToBeBetween(
             column="total_amount", min_value=-1000, max_value=100000, mostly=0.99
