@@ -214,7 +214,7 @@ October 2026, against 5% in January 2024), or when more than 1% of fares and
 distances (5% of passenger counts) fall outside sane ranges. Weather must have one row for every
 hour of each month and under 1% missing temperatures. The dbt tests enforce not-null and uniqueness on every
 key and referential integrity from `fact_trips` to its dimensions, and a dbt unit test pins the
-silver filter (a zero-distance or non-positive-fare trip never reaches silver). Records identical
+silver filter (a trip with a zero, negative or infinite fare or distance never reaches silver). Records identical
 in pickup and dropoff time, zones, distance, fare and passengers are treated as one trip. A failure stops the run before the gold
 layer is written, so a bad load never reaches the dashboard.
 
