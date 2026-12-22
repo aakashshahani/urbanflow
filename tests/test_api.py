@@ -92,3 +92,21 @@ def test_warehouse_errors_become_503(monkeypatch):
     r = TestClient(main.app).get("/metrics/zone-demand", params={"zone_id": 132})
     assert r.status_code == 503
     assert "trino" not in r.text
+
+
+def test_a_warehouse_that_stops_answering_is_a_quick_503(monkeypatch):
+    import socket
+    import time
+
+    from fastapi.testclient import TestClient
+
+    with socket.socket() as silent:  # accepts connections, never answers
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        monkeypatch.setenv("URBANFLOW_TARGET", "local")
+        monkeypatch.setenv("TRINO_HOST", "127.0.0.1")
+        monkeypatch.setenv("TRINO_PORT", str(silent.getsockname()[1]))
+        started = time.perf_counter()
+        r = TestClient(main.app).get("/metrics/zone-demand", params={"zone_id": 5})
+        assert r.status_code == 503
+        assert time.perf_counter() - started < 30  # two tries; it was minutes

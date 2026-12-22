@@ -45,6 +45,10 @@ def _connect():
         user=os.getenv("TRINO_USER", "urbanflow"),
         catalog=os.getenv("TRINO_CATALOG", "iceberg"),
         schema="gold",
+        # The driver's own limits (30 s, three tries) kept a request waiting for minutes when
+        # Trino had stopped answering. It answers each step of a query within a second or so.
+        request_timeout=5,
+        max_attempts=2,
     )
     return conn, "qmark"
 
