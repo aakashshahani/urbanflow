@@ -96,7 +96,7 @@ trips. The weekday average includes two holidays, New Year's Day and Martin Luth
 
 ## Orchestration
 
-Airflow runs the pipeline monthly, as the TLC publishes: dynamic task mapping fans out ingestion per month for backfills,
+Airflow runs the pipeline monthly and loads the newest month the TLC has published: dynamic task mapping fans out ingestion per month for backfills,
 a quality gate blocks bad data, and only then does dbt build the marts.
 
 <p align="center">
@@ -147,9 +147,12 @@ To replace a month after a correction, ingest it again and name it in the build:
 Trips the new file no longer has are deleted from `fact_trips`, then the rest are merged. Without the
 variable, dbt processes new months plus the newest one it already has.
 
-One limit I know about: a month whose TLC file has different columns or types from the bronze table
-fails the write and needs normalising first, which is not built. January and February 2024 load
-together as they are.
+The TLC changes its files over the years: column names change case, number types change, and 2025
+added a congestion fee column. Ingestion fits every month to one bronze schema. A column that is new is
+left out with a warning, one that is missing is filled with nulls, and a value that does not
+fit its type, or a missing column the pipeline needs, stops the load. January 2023, January and February
+2024 and October 2026 have been loaded this way.
+
 The local Iceberg REST catalog keeps its metadata in memory, so after `make down`
 re-run `make seed` before `make build`.
 
@@ -206,7 +209,8 @@ urbanflow/
 Suites and tests run as pipeline steps, not as an afterthought. The bronze gate fails when a
 requested month has no rows, when the load has fewer than 1,000,000 trips (`GATE_MIN_ROWS`
 overrides it), when a pickup time or zone is null, when a zone id is outside 1 to 265, when more
-than 10% of fares, distances or passenger counts are blank, or when more than 1% of fares and
+than 10% of fares or distances or 50% of passenger counts are blank (the TLC left 30% of them blank in
+October 2026, against 5% in January 2024), or when more than 1% of fares and
 distances (5% of passenger counts) fall outside sane ranges. Weather must have one row for every
 hour of each month and under 1% missing temperatures. The dbt tests enforce not-null and uniqueness on every
 key and referential integrity from `fact_trips` to its dimensions, and a dbt unit test pins the

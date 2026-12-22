@@ -12,7 +12,8 @@ deploy, with every headline number measured on real data. It is framed as market
 | Open-Meteo historical weather API | Hourly weather dimension | Demand against weather is a real marketplace signal |
 | TLC taxi-zone lookup (a dbt seed) | Zone dimension, modelled as SCD Type 2 | Zones can be renamed or redrawn; the snapshot keeps the history |
 
-The pipeline has been run on January 2024. Only yellow cabs are modelled; green and FHV trips have
+The published figures are from January 2024. The pipeline has also been run locally on January 2024 and
+October 2026 together (7.07M trips in the fact table). Only yellow cabs are modelled; green and FHV trips have
 different columns and are not ingested.
 
 ## Medallion layers
@@ -66,11 +67,11 @@ The one AWS run (July 21 2026, stack since destroyed) came in under two dollars:
 pennies, a few dozen Athena queries, and the Glue catalog in the free tier.
 
 ## Orchestration (Airflow)
-One DAG, `urbanflow_pipeline`, on a `@monthly` schedule (the TLC publishes monthly): a two-hour limit on the build, exponential-backoff retries,
+One DAG, `urbanflow_pipeline`, on a `@monthly` schedule that loads the newest published month (the TLC is about two months behind): a two-hour limit on the build, exponential-backoff retries,
 dynamic task mapping over months, and param-driven backfills (`{"months": [...]}`). A re-run is
-safe because bronze replaces the month and the fact merges on `trip_key`. Backfills have been
-tested for 2024-01 only; a month whose TLC schema differs from the table's needs normalisation
-first, which is not built.
+safe because bronze replaces the month and the fact merges on `trip_key`. Files whose columns
+or types differ from the table's are fitted to it by `conform()` in `ingestion/tlc.py`. A scheduled run on 22 December 2026 found
+October 2026 by itself and loaded it end to end. CI runs the DAG in the Airflow image on February 2024.
 
 ## Data quality (gates, not dashboards)
 The bronze gate (Great Expectations plus plain checks) runs before dbt and fails the run: a
