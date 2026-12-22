@@ -44,14 +44,18 @@ jobs:
         run: |
           # The ignored ids are in dbt-common, deepdiff and sqlparse, which dbt-core 1.8 pins
           # below their fixed versions. They only run on CI and a dev laptop over our own
-          # SQL; moving to a newer dbt-core clears them. Any other advisory fails the job.
+          # SQL; moving to a newer dbt-core clears them. The last four are orjson, with no
+          # fixed release yet: the Trino client uses it on our own local query results. Any
+          # other advisory fails the job.
           pip install pip-audit
           pip-audit -r requirements-e2e.txt \
             --ignore-vuln PYSEC-2026-2440 \
             --ignore-vuln PYSEC-2026-2445 --ignore-vuln PYSEC-2026-327 \
             --ignore-vuln PYSEC-2026-3696 --ignore-vuln PYSEC-2026-3697 \
             --ignore-vuln PYSEC-2026-3698 --ignore-vuln PYSEC-2026-3699 \
-            --ignore-vuln PYSEC-2026-3923
+            --ignore-vuln PYSEC-2026-3923 \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
   # The whole pipeline on a real month of data: the local lakehouse (an S3 store, the
   # Iceberg REST catalog, Trino) in containers, January 2024 trips and weather,
@@ -181,3 +185,19 @@ jobs:
       - name: Stack logs on failure
         if: failure()
         run: docker compose logs --tail 100
+
+  # The same pipeline, run by Airflow in its own image: a package that works in the job
+  # above can still clash with what Airflow ships.
+  airflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the local lakehouse
+        run: docker compose up -d s3 s3-init iceberg-rest trino
+      - name: Let the container's user write dbt's output
+        run: chmod -R a+rwX dbt
+      - name: Run the DAG for February 2024
+        run: >-
+          docker compose run --rm airflow-scheduler
+          dags test urbanflow_pipeline 2024-03-01 -c '{"months": ["2024-02"]}'
