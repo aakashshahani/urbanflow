@@ -4,6 +4,8 @@ check_pipeline, the EXPLAIN parser and the site's zone-hour packing. No network,
 from __future__ import annotations
 
 import io
+import re
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -33,7 +35,8 @@ def _parquet_bytes(table: pa.Table) -> bytes:
 
 
 def test_tlc_fetch_month_stamps_lineage_on_every_row(monkeypatch):
-    raw = pa.table({"PULocationID": [1, 2, 3], "total_amount": [5.0, 6.0, 7.0]})
+    raw = pa.table({f.name: pa.nulls(3, f.type) for f in tlc.BRONZE_SCHEMA}
+                   | {"PULocationID": pa.array([1, 2, 3], pa.int32())})
     seen = {}
 
     def fake_get(url, **kwargs):
@@ -191,3 +194,15 @@ def test_fingerprint_mode_prints_one_line_and_skips_the_checks(monkeypatch, caps
     assert check_pipeline.main(["--fingerprint"]) == 0
     out = capsys.readouterr().out.strip().splitlines()
     assert len(out) == 1 and out[0].startswith("bronze_trips=7 ")
+
+
+def test_airflow_installs_the_versions_ci_tests_with():
+    """Unpinned, the Airflow image picked up a pyiceberg that cannot write with its pyarrow."""
+    root = Path(__file__).resolve().parents[1]
+    pin = re.compile(r"([\w.\[\]-]+)==([\w.]+)")
+    tested = dict(pin.findall((root / "requirements-e2e.txt").read_text(encoding="utf-8")))
+    block = re.search(r"_PIP_ADDITIONAL_REQUIREMENTS: >-\n((?: {6}.*\n)+)",
+                      (root / "docker-compose.yml").read_text(encoding="utf-8")).group(1)
+    installed = dict(pin.findall(block))
+    assert len(installed) == len(block.split())     # every one is pinned
+    assert installed == {name: tested[name] for name in installed}
