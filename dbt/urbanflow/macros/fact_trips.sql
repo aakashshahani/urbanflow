@@ -40,6 +40,8 @@ where source_month in {{ reprocessed_months() }}
         from {{ ref('stg_yellow_trips') }}
         where source_month in {{ reprocessed_months() }}
             and dropoff_ts >= pickup_ts
+            -- one null in the list would make "not in" match nothing, and delete nothing
+            and pickup_zone_id is not null
     )
 {%- endif -%}
 {%- endmacro %}
