@@ -59,7 +59,7 @@ jobs:
   # on the result, then the month re-run to prove nothing duplicates.
   pipeline:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       URBANFLOW_TARGET: local
       S3_ENDPOINT: http://localhost:9000
@@ -123,6 +123,29 @@ jobs:
           python -m scripts.check_pipeline --fingerprint | tee after.txt
           diff before.txt after.txt
           python -m scripts.check_pipeline --expect-rows 2871948
+
+      # A second month, then a corrected January: 145,240 rows are withdrawn from bronze and the
+      # build is told which month changed. check_pipeline fails if the fact keeps any of them.
+      - name: Load February, then replace January with a corrected file
+        run: |
+          python -m ingestion.tlc --months 2024-02
+          python -m ingestion.weather --months 2024-02
+          (cd dbt/urbanflow && dbt build --target local --profiles-dir .)
+          python -m scripts.check_pipeline
+          python -m scripts.check_pipeline --fingerprint | tee both.txt
+          python - <<'PY'
+          import trino
+          cur = trino.dbapi.connect(host="localhost", port=8080, user="urbanflow", catalog="iceberg").cursor()
+          cur.execute("delete from bronze.yellow_trips where _source_month = '2024-01' and pulocationid = 132")
+          print("withdrawn from January:", cur.fetchall())
+          PY
+          (cd dbt/urbanflow && dbt build --target local --profiles-dir . \
+            --select +fact_trips+ --vars '{"months": ["2024-01"]}')
+          python -m scripts.check_pipeline
+          python -m ingestion.tlc --months 2024-01
+          (cd dbt/urbanflow && dbt build --target local --profiles-dir . \
+            --select +fact_trips+ --vars '{"months": ["2024-01"]}')
+          python -m scripts.check_pipeline --fingerprint | diff both.txt -
 
       - name: The metrics API answers from the gold layer
         run: |
