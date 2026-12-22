@@ -44,6 +44,7 @@ const zonesSel = svg.append("g").selectAll("path")
   .attr("d", path)
   .attr("data-id", (f) => f.properties.id)
   .attr("tabindex", 0)
+  .attr("role", "img")
   .attr("aria-label", (f) => {
     const z = zoneById.get(String(f.properties.id));
     return z ? `${z.zone_name}, ${z.borough}` : `Zone ${f.properties.id}`;

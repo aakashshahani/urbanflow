@@ -3,7 +3,7 @@
   --panel: #f7f8fa;
   --ink: #16202c;
   --ink-2: #4a5666;
-  --ink-3: #788494;
+  --ink-3: #586473;
   --line: #cfd5dc;
   --taxi: #ebb21a;
   --weekday: #1f63b4;
@@ -21,7 +21,7 @@
     --panel: #1c242e;
     --ink: #e8ecf1;
     --ink-2: #b2bcc8;
-    --ink-3: #8592a2;
+    --ink-3: #93a0b0;
     --line: #2e3a47;
     --weekday: #3d86e0;
     --weekend: #e0661f;
@@ -38,7 +38,7 @@
   --panel: #1c242e;
   --ink: #e8ecf1;
   --ink-2: #b2bcc8;
-  --ink-3: #8592a2;
+  --ink-3: #93a0b0;
   --line: #2e3a47;
   --weekday: #3d86e0;
   --weekend: #e0661f;
@@ -80,7 +80,7 @@ a { color: inherit; }
   box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.18);
 }
 .bar nav { display: flex; gap: clamp(12px, 3vw, 28px); font-size: 15px; }
-.bar nav a { color: var(--ink-2); text-decoration: none; }
+.bar nav a { color: var(--ink-2); text-decoration: none; padding: 4px 0; white-space: nowrap; }
 .bar nav a:hover, .bar nav a:focus-visible { color: var(--ink); text-decoration: underline; }
 
 main { padding: 0 clamp(16px, 4vw, 48px); }
@@ -190,7 +190,7 @@ figcaption { color: var(--ink-3); font-size: 13px; margin-top: 8px; }
   border-radius: 10px; padding: 16px 18px;
 }
 .steps h3 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
-.steps h3::before { content: counter(s) "  "; color: var(--taxi); }
+.steps h3::before { content: counter(s); display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 10px; border-radius: 4px; background: var(--taxi); color: #16202c; font-size: 18px; }
 .steps p { margin: 0 0 8px; color: var(--ink-2); font-size: 15px; }
 .steps .fact { margin: 0; color: var(--ink); font-size: 19px; font-weight: 600; }
 .links { display: flex; gap: 20px; flex-wrap: wrap; font-weight: 600; }
@@ -206,7 +206,11 @@ footer { padding: 24px clamp(16px, 4vw, 48px) 40px; color: var(--ink-3); font-si
   .hero > *, .band > * { min-width: 0; }
   .steps { grid-template-columns: 1fr; }
   .map-wrap { order: -1; }
-  .bar nav a:not(:last-child) { display: none; }
+}
+
+@media (max-width: 620px) {
+  .bar { flex-wrap: wrap; gap: 4px 16px; }
+  .bar nav { width: 100%; justify-content: space-between; }
 }
 
 @media (prefers-reduced-motion: reduce) {

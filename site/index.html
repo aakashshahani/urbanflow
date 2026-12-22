@@ -18,7 +18,7 @@
 <body>
 <header class="bar">
   <a class="mark" href="#top"><span class="cab" aria-hidden="true"></span>UrbanFlow</a>
-  <nav>
+  <nav aria-label="On this page">
     <a href="#day">The day</a>
     <a href="#weather">Weather</a>
     <a href="#pipeline">How it's built</a>
@@ -62,7 +62,7 @@
     </div>
 
     <figure class="map-wrap">
-      <svg id="map" role="img" aria-labelledby="map-title"><title id="map-title">Map of New York's 263 taxi zones shaded by average pickups at the selected hour</title></svg>
+      <svg id="map" role="group" aria-labelledby="map-title"><title id="map-title">Map of New York's 263 taxi zones shaded by average pickups at the selected hour</title></svg>
       <div class="legend" id="legend" aria-hidden="true"></div>
       <div class="tip" id="tip" role="status"></div>
       <figcaption>Each shape is one of the TLC's 263 taxi zones. Unshaded zones had no pickups at that hour.</figcaption>
