@@ -45,8 +45,9 @@ jobs:
           # The ignored ids are in dbt-common, deepdiff and sqlparse, which dbt-core 1.8 pins
           # below their fixed versions. They only run on CI and a dev laptop over our own
           # SQL; moving to a newer dbt-core clears them. The last four are orjson, with no
-          # fixed release yet: the Trino client uses it on our own local query results. Any
-          # other advisory fails the job.
+          # fixed release yet: the Trino client uses it on our own local query results.
+          # CVE-2026-112307 is sqlparse's PHP output, which nothing here uses. Any other
+          # advisory fails the job.
           pip install pip-audit
           pip-audit -r requirements-e2e.txt \
             --ignore-vuln PYSEC-2026-2440 \
@@ -55,7 +56,8 @@ jobs:
             --ignore-vuln PYSEC-2026-3698 --ignore-vuln PYSEC-2026-3699 \
             --ignore-vuln PYSEC-2026-3923 \
             --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
-            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln CVE-2026-112307
 
   # The whole pipeline on a real month of data: the local lakehouse (an S3 store, the
   # Iceberg REST catalog, Trino) in containers, January 2024 trips and weather,
