@@ -5,7 +5,8 @@ Run after `dbt build` (and again after re-running a month) to check, on real dat
   * every trip in gold.fact_trips has a unique trip_key (the MERGE grain held),
   * the fact row count equals --expect-rows when given (a re-run added nothing),
   * the fact reconciles with silver: every silver trip is in the fact except the ones
-    that end before they start (so no trip was lost, and none was collapsed),
+    that end before they start and exact duplicates, which collapse to one,
+  * silver holds almost no exact duplicates (many would mean a month was loaded twice),
   * a one-day query reads only that day's partition (pruning works), and
   * the demand mart is populated.
 
@@ -60,6 +61,13 @@ FINGERPRINT_SQL = {
 }
 SILVER_ROWS = "select count(*) from silver.stg_yellow_trips"
 ENDS_BEFORE_START = "select count(*) from silver.stg_yellow_trips where dropoff_ts < pickup_ts"
+# Rows beyond the first of each identical trip, over the attributes trip_key is made of.
+# Real files hold a few: none in January 2024, one in February.
+EXACT_DUPLICATES = (
+    "select coalesce(sum(copies - 1), 0) from (select count(*) as copies "
+    "from silver.stg_yellow_trips where dropoff_ts >= pickup_ts group by pickup_ts, dropoff_ts, "
+    "pickup_zone_id, dropoff_zone_id, trip_distance, total_amount, passenger_count)")
+MAX_DUPLICATE_SHARE = 1e-5
 
 
 def format_fingerprint(parts: dict) -> str:
@@ -103,10 +111,14 @@ def main(argv: list[str] | None = None) -> int:
 
     silver = _scalar(SILVER_ROWS)
     backwards = _scalar(ENDS_BEFORE_START)
-    print(f"silver: {silver:,} trips, {backwards:,} end before they start")
-    if rows != silver - backwards:
-        print(f"FAIL: the fact should hold silver minus those, {silver - backwards:,} trips "
-              "(rows were lost, or duplicates in silver were collapsed)")
+    duplicates = _scalar(EXACT_DUPLICATES)
+    print(f"silver: {silver:,} trips, {backwards:,} end before they start, {duplicates:,} exact duplicates")
+    if duplicates > silver * MAX_DUPLICATE_SHARE:
+        print("FAIL: too many exact duplicates in silver; was a month loaded twice?")
+        return 1
+    if rows != silver - backwards - duplicates:
+        print(f"FAIL: the fact should hold silver minus those, {silver - backwards - duplicates:,} trips "
+              "(trips were lost, or the fact still holds trips silver no longer has)")
         return 1
 
     stats = scan_stats(run_explain(BENCHMARK))

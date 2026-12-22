@@ -110,13 +110,14 @@ def test_scan_stats_reads_the_fact_scan_not_the_first_input_line():
 
 
 def _fake_warehouse(monkeypatch, rows: int, keys: int, scanned: int, mart: int = 10,
-                    silver: int | None = None, backwards: int = 3):
+                    silver: int | None = None, backwards: int = 3, duplicates: int = 0):
     answers = {
         "select count(*) from gold.fact_trips": rows,
         "select count(distinct trip_key) from gold.fact_trips": keys,
         "select count(*) from gold.mart_zone_hourly_demand": mart,
-        check_pipeline.SILVER_ROWS: rows + backwards if silver is None else silver,
+        check_pipeline.SILVER_ROWS: rows + backwards + duplicates if silver is None else silver,
         check_pipeline.ENDS_BEFORE_START: backwards,
+        check_pipeline.EXACT_DUPLICATES: duplicates,
     }
     monkeypatch.setattr(check_pipeline, "_scalar", lambda sql: answers[sql])
     monkeypatch.setattr(check_pipeline, "run_explain", lambda sql: "plan")
@@ -158,10 +159,16 @@ def test_compact_zone_hours_packs_weekday_and_weekend_by_hour():
     assert len(out["1"]["wd"]) == 24 and len(out["1"]["we"]) == 24
 
 
-@pytest.mark.parametrize("silver", [1002, 1004])   # a trip lost, or a silver duplicate collapsed
+@pytest.mark.parametrize("silver", [1002, 1004])   # the fact holds a trip silver lacks, or lost one
 def test_check_pipeline_fails_when_fact_and_silver_disagree(monkeypatch, silver):
     _fake_warehouse(monkeypatch, 1000, 1000, 40, silver=silver, backwards=3)
     assert check_pipeline.main([]) == 1
+
+
+@pytest.mark.parametrize("duplicates,code", [(1, 0), (500, 1)])   # one repeated trip, or a double load
+def test_check_pipeline_allows_a_stray_duplicate_but_not_a_double_load(monkeypatch, duplicates, code):
+    _fake_warehouse(monkeypatch, 1_000_000, 1_000_000, 40, duplicates=duplicates)
+    assert check_pipeline.main([]) == code
 
 
 def test_fingerprint_line_is_stable_and_readable():
