@@ -28,13 +28,12 @@ DEFAULT_ARGS = {
     catchup=False,
     default_args=DEFAULT_ARGS,
     tags=["urbanflow", "lakehouse"],
-    # Which TLC months to load. Trigger with {"months": ["2024-02"]} to backfill;
-    # ingestion replaces a month on re-run, so scheduled runs are idempotent. 2024-01
-    # and 2024-02 load together; a month whose TLC columns or types differ from the bronze
-    # table needs normalising first, which is not built.
+    # Which TLC months to load. Left empty, as on the schedule, it is the newest month TLC
+    # has published. Trigger with {"months": ["2024-02"]} to backfill. Ingestion replaces a
+    # month on re-run, so a month that is loaded twice is not duplicated.
     params={
         "months": Param(
-            os.getenv("TLC_MONTHS", "2024-01").split(),
+            os.getenv("TLC_MONTHS", "").split(),
             type="array",
             items={"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
         ),
@@ -43,8 +42,10 @@ DEFAULT_ARGS = {
 def urbanflow_pipeline():
     @task
     def months_to_load(params: dict | None = None) -> list[str]:
-        # Dynamic mapping fans out one ingest task per requested month.
-        return list((params or {}).get("months") or [])
+        # Dynamic mapping fans out one ingest task per month.
+        from ingestion.tlc import latest_published
+
+        return list((params or {}).get("months") or [latest_published()])
 
     @task
     def ingest_trips(month: str) -> str:
@@ -81,8 +82,9 @@ def urbanflow_pipeline():
             "cd /opt/airflow/dbt/urbanflow && "
             "{ [ -d dbt_packages/dbt_utils ] || dbt deps; } && "
             # The fact replaces the months this run loaded, whether new or corrected.
-            # The Param pattern above allows only YYYY-MM, so this is safe to put in a shell.
-            "dbt build --target local --vars '{{ {\"months\": params.months} | tojson }}'"
+            # They are all YYYY-MM (the Param pattern above), so this is safe in a shell.
+            "dbt build --target local --vars "
+            "'{{ {\"months\": ti.xcom_pull(task_ids=\"months_to_load\")} | tojson }}'"
         ),
         # a hung build fails (and retries) instead of waiting forever
         execution_timeout=timedelta(hours=2),
