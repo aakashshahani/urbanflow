@@ -17,7 +17,7 @@ RETRY = Retry(
     total=5,
     backoff_factor=2,  # 0s, 4s, 8s, 16s, 32s between attempts
     status_forcelist=(429, 500, 502, 503, 504),
-    allowed_methods=("GET",),
+    allowed_methods=("GET", "HEAD"),
     respect_retry_after_header=True,
 )
 
@@ -46,6 +46,17 @@ def get(url: str, **kwargs) -> requests.Response:
     resp.raise_for_status()
     check_complete(resp)
     return resp
+
+
+def exists(url: str) -> bool:
+    """Is there a file at this address? TLC's host answers 403 for one it doesn't have.
+    Any other failure raises: an outage must not look like an unpublished month."""
+    with session() as s:
+        resp = s.head(url, timeout=30, allow_redirects=True)
+    if resp.status_code in (403, 404):
+        return False
+    resp.raise_for_status()
+    return True
 
 
 def month(value: str) -> str:

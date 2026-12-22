@@ -79,6 +79,76 @@ def test_rerunning_a_month_replaces_instead_of_appending():
     assert calls[1][2] == EqualTo("_source_month", "2024-01")
 
 
+def _tlc_file(**changes):
+    """One trip as TLC's 2024 files type it, with some columns replaced (None drops one)."""
+    import pyarrow as pa
+
+    row = {f.name: pa.array([None], f.type) for f in tlc.BRONZE_SCHEMA}
+    row.update(changes)
+    return pa.table({k: v for k, v in row.items() if v is not None})
+
+
+def test_a_2023_file_loads_as_the_bronze_schema():
+    import pyarrow as pa
+
+    old = _tlc_file(Airport_fee=None, airport_fee=pa.array([1.25]), passenger_count=pa.array([2.0]),
+                    PULocationID=pa.array([132], pa.int64()), store_and_fwd_flag=pa.array(["N"]))
+    out = tlc.conform(old)
+    assert out.schema == tlc.BRONZE_SCHEMA
+    row = out.to_pylist()[0]
+    assert (row["Airport_fee"], row["passenger_count"], row["PULocationID"]) == (1.25, 2, 132)
+
+
+def test_columns_added_later_are_left_out_and_logged(capsys):
+    import pyarrow as pa
+
+    out = tlc.conform(_tlc_file(cbd_congestion_fee=pa.array([0.75])))
+    assert out.schema == tlc.BRONZE_SCHEMA
+    assert "cbd_congestion_fee" in capsys.readouterr().out
+
+
+def test_a_file_that_would_lose_data_is_refused():
+    import pyarrow as pa
+
+    with pytest.raises(tlc.SchemaError, match="total_amount"):
+        tlc.conform(_tlc_file(total_amount=None))
+    with pytest.raises(tlc.SchemaError, match="passenger_count"):
+        tlc.conform(_tlc_file(passenger_count=pa.array([1.5])))
+
+
+@pytest.mark.parametrize("today,published,expected", [
+    ((2026, 12, 22), {"2026-10", "2026-09"}, "2026-10"),
+    ((2026, 1, 5), {"2025-11"}, "2025-11"),   # across a new year
+])
+def test_the_latest_published_month(monkeypatch, today, published, expected):
+    from datetime import date
+
+    monkeypatch.setattr(tlc.http_utils, "exists", lambda url: any(m in url for m in published))
+    assert tlc.latest_published(today=date(*today)) == expected
+
+
+def test_no_recent_month_is_an_error(monkeypatch):
+    monkeypatch.setattr(tlc.http_utils, "exists", lambda url: False)
+    with pytest.raises(RuntimeError, match="published none"):
+        tlc.latest_published()
+
+
+def test_an_outage_is_not_an_unpublished_month(monkeypatch):
+    import requests
+
+    from ingestion import http_utils
+
+    def head(status):
+        resp = requests.Response()
+        resp.status_code = status
+        monkeypatch.setattr(requests.Session, "head", lambda *a, **k: resp)
+        return http_utils.exists("https://example.test/f.parquet")
+
+    assert head(200) is True and head(403) is False
+    with pytest.raises(requests.HTTPError):
+        head(503)
+
+
 @pytest.mark.parametrize("dataset", ["green", "fhvhv"])
 def test_only_yellow_trips_are_accepted(dataset):
     # silver, the quality gate and dbt only model yellow cabs
