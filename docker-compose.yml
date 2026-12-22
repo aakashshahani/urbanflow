@@ -114,6 +114,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./trino/catalog:/etc/trino/catalog:ro
+      - ./trino/config.properties:/etc/trino/config.properties:ro
 
   airflow-init:
     <<: *airflow-common
